@@ -1,0 +1,197 @@
+# RT Task Hub
+
+A Windows desktop application that helps an RT Engagement Manager run the day:
+tasks, team time off, time corrections, client escalations and a week calendar in
+one place. It is made for one person on one computer, needs no account, and keeps
+all data on that computer.
+
+![Dashboard with the week calendar](docs/screenshots/dashboard.png)
+
+## Download
+
+Get it from the **[latest release](https://github.com/Elie-Z/RT-Task-Hub/releases/latest)**.
+Python is not needed.
+
+| File | Who it is for |
+|---|---|
+| `RT-Task-Hub-Setup-<version>.exe` | **Most people.** Installs the application with a Start menu shortcut. |
+| `RT-Task-Hub-<version>-portable.zip` | Anyone who cannot or does not want to install. |
+| `SHA256SUMS.txt` | Checksums, to verify a download. |
+
+It requires 64-bit Windows 10 or 11.
+
+### Install
+
+1. Run the Setup file. Administrator rights are not needed.
+2. The application is not digitally signed, so Windows may show "Windows protected
+   your PC". If you downloaded the file from the link above, choose **More info**,
+   then **Run anyway**.
+3. Start **RT Task Hub** from the Start menu.
+
+For the portable version, extract the whole ZIP to a folder you can write to, such as
+Documents, and open `RT Task Hub.exe`. It stores its data in the same place as the
+installed version, not in the extracted folder.
+
+To verify a download, compare the result of this PowerShell command with
+`SHA256SUMS.txt`:
+
+```powershell
+Get-FileHash .\RT-Task-Hub-Setup-1.0.0.exe -Algorithm SHA256
+```
+
+## What it does
+
+- **Dashboard:** total, in-progress, completed and overdue tasks, with overall and
+  per-category progress.
+- **Week calendar:** events, task due dates, approved PTO and escalations due.
+- **Reminders:** a bar in the window and a Windows notification. The application
+  must be running (minimized is fine). A reminder missed while it was closed is
+  shown at the next start if the event is not over.
+- **Calendar sync:** shows Google, Outlook, iCloud and other calendars through their
+  private iCal link. It is one-way: changes made here are not sent back.
+- **Board:** To Do, In Progress and Completed columns with drag and drop, search,
+  and filters by category and priority. It starts with a list of typical tasks.
+- **Repeating tasks and history:** a completed task can return every day, weekday,
+  week or month. Each completion is recorded, and whether it was late.
+- **Team:** the RT list, PTO requests (review, approve, mark as plotted) and time
+  corrections (validate or reject).
+- **Escalations:** client, issue, next step, due date and status.
+- **Categories:** add and rename.
+
+| Board | Team | Escalations |
+|---|---|---|
+| ![Board](docs/screenshots/board.png) | ![Team page](docs/screenshots/team.png) | ![Escalations page](docs/screenshots/escalations.png) |
+
+The names in these pictures are invented.
+
+## Status and roadmap
+
+Version 1.0 is the first stable release. Everything listed above is available.
+
+**Planned, not available yet:**
+
+- Coaching logs and action plans
+- RT attendance and productivity
+- HubSpot ticket management
+- Five daily meeting slots with notes and completion tracking
+- CSV export
+
+## Updates
+
+`RT Task Hub.exe` is a small launcher. Each time it is opened, it:
+
+1. Stops if the application is already open.
+2. Asks GitHub for the latest release of this repository. Drafts and pre-releases
+   are ignored.
+3. Compares version numbers. If the installed version is current, it starts it.
+4. Otherwise downloads the new version, compares it with its SHA-256 checksum, and
+   unpacks it in a separate folder.
+5. Test-starts the new version with a *copy* of the database. Only if that works
+   does the new version take the place of the old one.
+
+![The launcher downloading an update](docs/screenshots/launcher.png)
+
+If there is no internet connection, the installed version starts. If an update
+fails or is interrupted at any point, the installed version is kept and started,
+and the launcher tries again next time. Updates never change the user's data.
+
+The launcher does not update itself. If a release needs a newer launcher, its notes
+say so; run the new Setup file over the existing installation.
+
+## Your data
+
+Everything is stored in `%LOCALAPPDATA%\RT Task Hub`, outside the program folder:
+
+| File | Contents |
+|---|---|
+| `taskhub.db` | All tasks, records and settings (SQLite) |
+| `taskhub-backup-v….db` | Copies made automatically before a new version changes the database structure |
+| `launcher.log` | Update history, useful if something goes wrong |
+
+Installing, updating and uninstalling never delete or overwrite this folder. To
+remove your data as well, delete the folder yourself after uninstalling.
+
+**Back up:** close the application and copy `taskhub.db` to a safe place. The
+automatic copies are on the same disk, so they do not protect against losing the
+computer.
+
+**Restore:** close the application, rename the current `taskhub.db` to keep it, then
+copy the backup into the folder as `taskhub.db`.
+
+**Privacy:** the database is not encrypted, and it can contain staff records and
+private calendar links. Protect the Windows account and any backups. The application
+uses the internet only to check for updates on GitHub and to read the calendars you
+connect; it sends no data about you or your tasks.
+
+## Development
+
+Built with Python 3.14, PySide6 (Qt Widgets), SQLite, icalendar and
+recurring-ical-events. Packaged with PyInstaller and Inno Setup.
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python main.py
+.venv\Scripts\python -m pytest
+```
+
+`requirements.txt` holds only what the application needs to run. Tests use temporary
+databases. To run the application without touching your real data, set a different
+folder first:
+
+```powershell
+$env:TASKHUB_DATA_DIR = "C:\Temp\taskhub-dev"
+```
+
+### Structure
+
+| Path | Responsibility |
+|---|---|
+| `main.py` | Starts the application |
+| `launcher.py` | Launcher window: updates, then starts the application |
+| `taskhub/updater.py` | Finding, verifying and installing releases |
+| `taskhub/single_instance.py` | Prevents running twice |
+| `taskhub/app.py` | Startup and the self-check used by updates |
+| `taskhub/config.py` | Data folder location |
+| `taskhub/core/` | Data types and rules; no database or interface code |
+| `taskhub/database/` | All SQL: connection, migrations, one repository per kind of record |
+| `taskhub/sync/` | Downloads and reads outside calendars |
+| `taskhub/ui/` | Qt windows and widgets; no SQL |
+| `release/` | Build script, installer definition, icon |
+| `check_database.py` | Prints the contents of the database |
+
+`core` knows nothing of the other layers, `database` uses `core`, and `ui` uses both.
+Pages report changes with signals, and the main window refreshes what is shown.
+
+### Changing the database structure
+
+Append a function to `MIGRATIONS` in `taskhub/database/migrations.py`. Never edit a
+released migration, because existing databases have already run it. The starter tasks
+are loaded by a migration too, so they are added only once.
+
+### Making a release
+
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+1. Change `__version__` in `taskhub/__init__.py`, run the tests, commit and push.
+2. Build. The script refuses to run with uncommitted changes:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File release\build.ps1
+   ```
+
+3. Try the files in `dist\release`.
+4. Publish all three on GitHub under the tag `v<version>`. Users receive the update
+   the next time they open the application, so publish only what has been tested:
+
+   ```powershell
+   gh release create v1.0.0 (Get-ChildItem dist\release).FullName --title "RT Task Hub 1.0.0" --notes "What is new"
+   ```
+
+Keep the `--self-check` option, the file names and the ZIP layout as they are:
+launchers that are already installed depend on them.
+
+## Third-party software
+
+The Windows download includes Python, Qt and PySide6 (used under the LGPL v3),
+icalendar, recurring-ical-events and their dependencies, each under its own license.

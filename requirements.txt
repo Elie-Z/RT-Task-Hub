@@ -1,0 +1,4 @@
+# Needed to run the application
+PySide6-Essentials==6.12.1
+icalendar==7.3.3
+recurring-ical-events==3.10.3
