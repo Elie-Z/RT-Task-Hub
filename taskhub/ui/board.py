@@ -18,8 +18,19 @@ from PySide6.QtWidgets import (
 from taskhub.core.models import Priority, Repeat, Status, Task, TrackedWork
 from taskhub.ui.filter_bar import FilterBar
 from taskhub.ui.formatting import REPEAT_LABELS, describe_open_work, format_date
+from taskhub.ui.icons import pixmap
+from taskhub.ui.theme import (
+    CORAL,
+    MUTED,
+    PRIORITY_COLORS,
+    STATUS_COLORS,
+    YELLOW,
+    category_colors,
+)
+from taskhub.ui.widgets import picture, plain_label, set_state, tag
 
 _TASK_MIME_TYPE = "application/x-taskhub-task-id"
+_STATUS_ICONS = {Status.TO_DO: "inbox", Status.IN_PROGRESS: "progress", Status.COMPLETED: "done"}
 
 
 class Board(QWidget):
@@ -34,20 +45,21 @@ class Board(QWidget):
         self._tasks: list[Task] = []
         self._today = date.today()
         self._open_work: dict[TrackedWork, int] = {}
+        self._category_colors: dict[str, str] = {}
 
         self.filters = FilterBar()
         self.filters.changed.connect(self._update_columns)
 
         self.columns = {status: _Column(status) for status in Status}
         columns = QHBoxLayout()
-        columns.setSpacing(16)
+        columns.setSpacing(14)
         for column in self.columns.values():
             column.task_dropped.connect(self._remember_drop)
             columns.addWidget(column, stretch=1)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 24)
-        layout.setSpacing(16)
+        layout.setContentsMargins(24, 4, 24, 24)
+        layout.setSpacing(14)
         layout.addWidget(self.filters)
         layout.addLayout(columns, stretch=1)
 
@@ -61,6 +73,7 @@ class Board(QWidget):
         self._tasks = tasks
         self._open_work = open_work
         self._today = today
+        self._category_colors = category_colors(categories)
         self.filters.set_categories(categories)
         self._update_columns()
 
@@ -72,7 +85,12 @@ class Board(QWidget):
             column.show_cards([self._create_card(task) for task in matching], len(in_column))
 
     def _create_card(self, task: Task) -> "TaskCard":
-        card = TaskCard(task, self._today, self._open_work.get(task.tracks, 0))
+        card = TaskCard(
+            task,
+            self._today,
+            self._category_colors[task.category],
+            self._open_work.get(task.tracks, 0),
+        )
         # Handling these requests rebuilds the board and deletes this card.
         # Queued connections delay that until the card's own event has finished.
         queued = Qt.ConnectionType.QueuedConnection
@@ -99,11 +117,13 @@ class _Column(QFrame):
         self._status = status
         self.cards: list[TaskCard] = []
         self.setAcceptDrops(True)
-        self.setMinimumWidth(240)
+        self.setMinimumWidth(210)
 
-        self.count = QLabel("0", objectName="secondary")
+        self.count = QLabel("0", objectName="count")
         heading = QHBoxLayout()
-        heading.setContentsMargins(6, 2, 6, 2)
+        heading.setContentsMargins(8, 4, 6, 4)
+        heading.setSpacing(9)
+        heading.addWidget(picture(pixmap(_STATUS_ICONS[status], STATUS_COLORS[status], 19)))
         heading.addWidget(QLabel(status.value, objectName="columnTitle"))
         heading.addStretch()
         heading.addWidget(self.count)
@@ -123,7 +143,7 @@ class _Column(QFrame):
         self._scroll.setWidget(content)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 10, 8, 8)
+        layout.setContentsMargins(8, 8, 6, 8)
         layout.addLayout(heading)
         layout.addWidget(self._scroll)
 
@@ -161,8 +181,7 @@ class _Column(QFrame):
         self.task_dropped.emit(task_id, self._status)
 
     def _highlight(self, on: bool) -> None:
-        self.setProperty("dropTarget", on)
-        self.style().polish(self)
+        set_state(self, "dropTarget", on)
 
 
 class TaskCard(QFrame):
@@ -172,7 +191,7 @@ class TaskCard(QFrame):
     move_requested = Signal(int, Status)
     drag_finished = Signal()
 
-    def __init__(self, task: Task, today: date, open_work: int = 0) -> None:
+    def __init__(self, task: Task, today: date, category_color: str, open_work: int = 0) -> None:
         super().__init__(objectName="card")
         self.task = task
         self._press_position = None
@@ -180,31 +199,38 @@ class TaskCard(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f"{task.title}, {task.priority} priority, {task.status}")
 
-        priority = QLabel(task.priority.value, objectName="priority")
-        priority.setProperty("level", task.priority.value)
-        top = QHBoxLayout()
-        top.addWidget(_plain_label(task.title, "cardTitle"), stretch=1)
-        top.addWidget(priority, alignment=Qt.AlignmentFlag.AlignTop)
+        self.setProperty("done", task.status == Status.COMPLETED)
+
+        labels = QHBoxLayout()
+        labels.setSpacing(6)
+        labels.addWidget(tag(task.category, category_color))
+        labels.addStretch()
+        labels.addWidget(tag(task.priority.value, PRIORITY_COLORS[task.priority]))
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(4)
-        layout.addLayout(top)
-        layout.addWidget(_plain_label(task.category, "cardDetail"))
+        layout.setContentsMargins(12, 11, 12, 12)
+        layout.setSpacing(6)
+        layout.addLayout(labels)
+        layout.addWidget(plain_label(task.title, "cardTitle", wrap=True))
 
         if open_work:
-            layout.addWidget(_plain_label(describe_open_work(task.tracks, open_work), "openWork"))
+            label = plain_label(describe_open_work(task.tracks, open_work), "openWork", wrap=True)
+            layout.addLayout(_detail("inbox", YELLOW, label))
         if task.due_date:
             overdue = task.is_overdue(today)
             prefix = "Overdue: was due" if overdue else "Due"
-            due = _plain_label(f"{prefix} {format_date(task.due_date, today)}", "cardDetail")
-            due.setProperty("overdue", overdue)
-            layout.addWidget(due)
+            label = QLabel(f"{prefix} {format_date(task.due_date, today)}", objectName="cardDetail")
+            label.setProperty("overdue", overdue)
+            layout.addLayout(
+                _detail("alert" if overdue else "clock", CORAL if overdue else MUTED, label)
+            )
         if task.repeat != Repeat.NEVER:
             text = REPEAT_LABELS[task.repeat].replace("Every", "Repeats every")
             if task.next_repeat:
                 text = f"Returns to To Do on {format_date(task.next_repeat, today)}"
-            layout.addWidget(_plain_label(text, "cardDetail"))
+            layout.addLayout(
+                _detail("repeat", MUTED, plain_label(text, "cardDetail", wrap=True))
+            )
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -254,11 +280,12 @@ class TaskCard(QFrame):
         return menu
 
 
-def _plain_label(text: str, name: str) -> QLabel:
-    label = QLabel(text, objectName=name)
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setWordWrap(True)
-    return label
+def _detail(icon_name: str, color: str, label: QLabel) -> QHBoxLayout:
+    row = QHBoxLayout()
+    row.setSpacing(7)
+    row.addWidget(picture(pixmap(icon_name, color, 14)))
+    row.addWidget(label, stretch=1)
+    return row
 
 
 def _sort_key(task: Task) -> tuple:

@@ -1,4 +1,4 @@
-# RT Task Hub
+# RTEM Task Hub
 
 A Windows desktop application that helps an RT Engagement Manager run the day:
 tasks, team time off, time corrections, client escalations and a week calendar in
@@ -14,11 +14,14 @@ Python is not needed.
 
 | File | Who it is for |
 |---|---|
-| `RT-Task-Hub-Setup-<version>.exe` | **Most people.** Installs the application with a Start menu shortcut. |
+| `RTEM-Task-Hub-Setup-<version>.exe` | **Most people.** Installs the application with a Start menu shortcut. |
 | `RT-Task-Hub-<version>-portable.zip` | Anyone who cannot or does not want to install. |
 | `SHA256SUMS.txt` | Checksums, to verify a download. |
 
 It requires 64-bit Windows 10 or 11.
+
+Version 1.0 was called RT Task Hub. The ZIP file and the data folder keep that name, so
+that existing installations keep updating and keep their data.
 
 ### Install
 
@@ -26,23 +29,23 @@ It requires 64-bit Windows 10 or 11.
 2. The application is not digitally signed, so Windows may show "Windows protected
    your PC". If you downloaded the file from the link above, choose **More info**,
    then **Run anyway**.
-3. Start **RT Task Hub** from the Start menu.
+3. Start **RTEM Task Hub** from the Start menu.
 
 For the portable version, extract the whole ZIP to a folder you can write to, such as
-Documents, and open `RT Task Hub.exe`. It stores its data in the same place as the
+Documents, and open `RTEM Task Hub.exe`. It stores its data in the same place as the
 installed version, not in the extracted folder.
 
 To verify a download, compare the result of this PowerShell command with
 `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\RT-Task-Hub-Setup-1.0.0.exe -Algorithm SHA256
+Get-FileHash .\RTEM-Task-Hub-Setup-1.1.0.exe -Algorithm SHA256
 ```
 
 ## What it does
 
-- **Dashboard:** total, in-progress, completed and overdue tasks, with overall and
-  per-category progress.
+- **Dashboard:** total, in-progress, completed and overdue tasks, overall and
+  per-category progress, and the open tasks that come next.
 - **Week calendar:** events, task due dates, approved PTO and escalations due.
 - **Reminders:** a bar in the window and a Windows notification. The application
   must be running (minimized is fine). A reminder missed while it was closed is
@@ -78,7 +81,7 @@ Version 1.0 is the first stable release. Everything listed above is available.
 
 ## Updates
 
-`RT Task Hub.exe` is a small launcher. Each time it is opened, it:
+`RTEM Task Hub.exe` is a small launcher. Each time it is opened, it:
 
 1. Stops if the application is already open.
 2. Asks GitHub for the latest release of this repository. Drafts and pre-releases
@@ -96,7 +99,8 @@ fails or is interrupted at any point, the installed version is kept and started,
 and the launcher tries again next time. Updates never change the user's data.
 
 The launcher does not update itself. If a release needs a newer launcher, its notes
-say so; run the new Setup file over the existing installation.
+say so; run the new Setup file over the existing installation. The same goes for the name
+and icon of a version 1.0 shortcut: only the new Setup file changes those.
 
 ## Your data
 
@@ -110,6 +114,10 @@ Everything is stored in `%LOCALAPPDATA%\RT Task Hub`, outside the program folder
 
 Installing, updating and uninstalling never delete or overwrite this folder. To
 remove your data as well, delete the folder yourself after uninstalling.
+
+**Company logo:** to show one in the sidebar, save it in this folder as `logo.png` and
+restart the application. The sidebar is dark blue, so use a version made for dark
+backgrounds. Only use a logo you have permission to use.
 
 **Back up:** close the application and copy `taskhub.db` to a safe place. The
 automatic copies are on the same disk, so they do not protect against losing the
@@ -157,6 +165,8 @@ $env:TASKHUB_DATA_DIR = "C:\Temp\taskhub-dev"
 | `taskhub/database/` | All SQL: connection, migrations, one repository per kind of record |
 | `taskhub/sync/` | Downloads and reads outside calendars |
 | `taskhub/ui/` | Qt windows and widgets; no SQL |
+| `taskhub/ui/theme.py` | The visual design: colours, typography and stylesheet |
+| `taskhub/ui/assets/` | The icon set, as SVG files |
 | `release/` | Build script, installer definition, icon |
 | `check_database.py` | Prints the contents of the database |
 
@@ -185,7 +195,7 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
    the next time they open the application, so publish only what has been tested:
 
    ```powershell
-   gh release create v1.0.0 (Get-ChildItem dist\release).FullName --title "RT Task Hub 1.0.0" --notes "What is new"
+   gh release create v1.1.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.1.0" --notes "What is new"
    ```
 
 Keep the `--self-check` option, the file names and the ZIP layout as they are:

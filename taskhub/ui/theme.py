@@ -1,81 +1,297 @@
-"""Colours and shared styling."""
+"""The visual design: colours, typography and the shared stylesheet.
 
-STYLESHEET = """
-QMainWindow, QDialog { background: #F3F5F7; }
-QWidget { color: #1F2A37; font-family: "Segoe UI"; font-size: 10pt; }
-QLabel { background: transparent; }
-
-#header { background: #FFFFFF; border-bottom: 1px solid #DCE1E7; }
-#appName { font-size: 13pt; font-weight: 600; }
-#pageButton {
-    border: none; border-bottom: 3px solid transparent; border-radius: 0;
-    background: transparent; padding: 14px 12px 11px 12px;
-}
-#pageButton:hover { color: #0F6B65; }
-#pageButton:checked { border-bottom-color: #0F766E; color: #0F6B65; font-weight: 600; }
-#pageButton:focus { background: #E6F2F1; }
-
-QPushButton {
-    background: #FFFFFF; border: 1px solid #C3CBD5; border-radius: 6px; padding: 7px 14px;
-}
-QPushButton:hover { background: #EEF1F4; }
-QPushButton:focus { border-color: #0F766E; }
-QPushButton:disabled { background: #EEF1F4; color: #66717F; }
-QPushButton#primary {
-    background: #0F766E; border-color: #0F766E; color: #FFFFFF; font-weight: 600;
-}
-QPushButton#primary:hover { background: #0B5F59; }
-QPushButton#primary:focus { border: 2px solid #073F3B; padding: 6px 13px; }
-QPushButton#primary:disabled { background: #D5DBE1; border-color: #D5DBE1; color: #66717F; }
-QPushButton#danger { color: #B42318; }
-
-#panel { background: #FFFFFF; border: 1px solid #DCE1E7; border-radius: 10px; }
-#column { background: #E6EAEE; border: 2px solid #E6EAEE; border-radius: 10px; }
-#column[dropTarget="true"] { border-color: #0F766E; background: #DCEBEA; }
-#columnTitle, #sectionTitle { font-size: 11pt; font-weight: 600; }
-#secondary { color: #566273; }
-#figure { font-size: 26pt; font-weight: 600; }
-#figure[alert="true"] { color: #B42318; }
-
-#arrow { padding: 7px 11px; font-weight: 600; }
-#day { background: #F3F5F7; border: 1px solid #E3E8ED; border-radius: 8px; }
-#day[today="true"] { background: #EAF4F3; border-color: #0F766E; }
-#dayName { font-weight: 600; }
-#addOnDay { border: none; border-radius: 4px; background: transparent; padding: 0 5px; }
-#addOnDay:hover, #addOnDay:focus { background: #D5E7E5; }
-#item { background: #FFFFFF; border: 1px solid #D3D9E0; border-left: 4px solid #566273; }
-#item[kind="event"] { border-left-color: #0F766E; }
-#item[kind="external"] { border-left-color: #4F5FB8; }
-#item[kind="pto"] { border-left-color: #B7791F; }
-#item[kind="overdue"] { border-left-color: #B42318; }
-#item:hover, #item:focus { background: #E9EEF2; }
-#itemTitle { font-size: 9pt; }
-#itemDetail { color: #566273; font-size: 8pt; }
-#reminders { background: #FBEFD5; border-bottom: 1px solid #E8D3A2; }
-
-#card { background: #FFFFFF; border: 1px solid #D3D9E0; border-radius: 8px; }
-#card:hover { border-color: #8CA3A1; }
-#card:focus { border-color: #0F766E; }
-#cardTitle { font-weight: 600; }
-#cardDetail { color: #566273; font-size: 9pt; }
-#openWork { color: #8A4B00; font-size: 9pt; font-weight: 600; }
-#cardDetail[overdue="true"] { color: #B42318; font-weight: 600; }
-#priority { font-size: 9pt; font-weight: 600; border-radius: 4px; padding: 1px 6px; }
-#priority[level="High"] { background: #FBE4E1; color: #9B1C12; }
-#priority[level="Medium"] { background: #FBEFD5; color: #7A4B00; }
-#priority[level="Low"] { background: #E3EAF1; color: #3B4A5C; }
-
-QTableWidget { background: #FFFFFF; border: 1px solid #E3E8ED; outline: none; }
-QTableWidget::item { border-bottom: 1px solid #EEF1F4; padding: 0 6px; }
-QTableWidget::item:selected { background: #DCEBEA; color: #1F2A37; }
-QHeaderView::section {
-    background: #F3F5F7; color: #566273; border: none; border-bottom: 1px solid #DCE1E7;
-    padding: 6px;
-}
-
-QProgressBar {
-    background: #E3E8ED; border: none; border-radius: 5px; min-height: 10px; max-height: 10px;
-}
-QProgressBar::chunk { background: #0F766E; border-radius: 5px; }
-QScrollArea, #scrollContent { background: transparent; border: none; }
+The look is "mission control". Surfaces are layers of navy that get lighter the
+closer they are to the user, and text is cream. Yellow is kept for what is active: the
+current page, today, work in progress and the main action. The other colours always
+carry a meaning, such as a status, and are never decoration.
 """
+
+from pathlib import Path
+from string import Template
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtWidgets import QApplication
+
+from taskhub.core.models import Priority, Status
+
+# Surfaces, from the back to the front
+NIGHT = "#0A1620"
+NAVY = "#0E1E2A"
+SURFACE = "#152938"
+RAISED = "#1E3647"
+HOVER = "#294558"
+LINE = "#2B4557"
+
+# Text
+CREAM = "#F3EEE8"
+MUTED = "#A9B9C6"
+INK = NAVY  # on yellow
+
+# Accents
+YELLOW = "#FED140"
+MINT = "#6FD6A8"  # done, approved
+CORAL = "#FF8F80"  # overdue, high priority, declined
+APRICOT = "#FFB870"  # needs attention, medium priority
+SKY = "#83C5F2"  # neutral information, low priority
+VIOLET = "#BBA8FF"  # from outside calendars
+
+STATUS_COLORS = {Status.TO_DO: SKY, Status.IN_PROGRESS: YELLOW, Status.COMPLETED: MINT}
+PRIORITY_COLORS = {Priority.HIGH: CORAL, Priority.MEDIUM: APRICOT, Priority.LOW: SKY}
+
+# Told apart by hue and always shown with the category's name.
+_CATEGORY_COLORS = (
+    "#83C5F2", "#6FD6A8", "#BBA8FF", "#FF9FB2", "#F2D27A", "#A9B9C6", "#7FD8D8", "#E8A9E0"
+)
+
+DISPLAY_FONT = "Bahnschrift"  # part of Windows 10 and 11
+
+
+def category_colors(categories: list[str]) -> dict[str, str]:
+    """Give each category a colour. New ones are added last, so colours stay put."""
+    return {
+        name: _CATEGORY_COLORS[index % len(_CATEGORY_COLORS)]
+        for index, name in enumerate(categories)
+    }
+
+
+def tint(color: str, opacity: float = 0.14) -> str:
+    """Return a see-through version of a colour, for the background of a label."""
+    parsed = QColor(color)
+    return f"rgba({parsed.red()}, {parsed.green()}, {parsed.blue()}, {round(opacity * 255)})"
+
+
+def apply_theme(app: QApplication) -> None:
+    app.setStyle("Fusion")
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # also makes title bars dark
+    app.setFont(QFont("Segoe UI", 10))
+
+    # For the parts that Qt draws without the stylesheet, such as the pop-up calendar.
+    palette = QPalette()
+    role = QPalette.ColorRole
+    for roles, color in (
+        ((role.Window, role.AlternateBase), SURFACE),
+        ((role.Base,), NAVY),
+        ((role.Button, role.ToolTipBase), RAISED),
+        ((role.WindowText, role.Text, role.ButtonText, role.ToolTipText, role.BrightText), CREAM),
+        ((role.PlaceholderText,), "#8A9DAC"),
+        ((role.Highlight, role.Accent), YELLOW),
+        ((role.HighlightedText,), INK),
+        ((role.Link,), SKY),
+    ):
+        for each in roles:
+            palette.setColor(each, QColor(color))
+    for each in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, each, QColor("#73899A"))
+    app.setPalette(palette)
+    app.setStyleSheet(_stylesheet())
+
+
+def _stylesheet() -> str:
+    names = {
+        name.lower(): value
+        for name, value in globals().items()
+        if name.isupper() and isinstance(value, str)
+    }
+    return _TEMPLATE.substitute(
+        names,
+        assets=(Path(__file__).parent / "assets").as_posix(),
+        coral_tint=tint(CORAL),
+    )
+
+
+_TEMPLATE = Template("""
+QMainWindow { background: $navy; }
+QDialog { background: $surface; }
+QLabel { background: transparent; }
+QToolTip { background: $raised; color: $cream; border: 1px solid $line; padding: 5px 8px; }
+
+/* Typography */
+#pageTitle { font-family: $display_font; font-size: 21pt; font-weight: 600; }
+#dialogTitle { font-family: $display_font; font-size: 16pt; font-weight: 600; }
+#sectionTitle { font-family: $display_font; font-size: 12pt; font-weight: 600; }
+#columnTitle { font-family: $display_font; font-size: 11pt; font-weight: 600; }
+#figure { font-family: $display_font; font-size: 28pt; font-weight: 600; }
+#figure[alert="true"] { color: $coral; }
+#secondary, #fieldLabel { color: $muted; }
+#fieldLabel { font-size: 9pt; font-weight: 600; }
+
+/* Sidebar */
+#sidebar { background: $night; border-right: 1px solid #1A2C3A; }
+#productName { font-family: $display_font; font-size: 17pt; font-weight: 700; }
+#productLine { color: $yellow; font-size: 8pt; font-weight: 600; }
+#navSection, #version { color: #8A9DAC; font-size: 8pt; font-weight: 600; }
+#navButton {
+    background: transparent; border: 2px solid transparent; border-radius: 9px;
+    color: $muted; font-weight: 600; padding: 9px 11px; text-align: left;
+}
+#navButton:hover { background: $surface; color: $cream; }
+#navButton:checked { background: $yellow; color: $ink; }
+#navButton:focus { border-color: $cream; }
+#navBadge {
+    background: $raised; border-radius: 8px; color: $cream; font-size: 8pt;
+    font-weight: 700; padding: 1px 7px;
+}
+#navBadge[current="true"] { background: $ink; color: $yellow; }
+
+/* Buttons */
+QPushButton {
+    background: $raised; border: 1px solid $line; border-radius: 8px; color: $cream;
+    font-weight: 600; min-height: 18px; padding: 7px 14px;
+}
+QPushButton:hover { background: $hover; border-color: #3D5B6F; }
+QPushButton:pressed { background: $navy; }
+QPushButton:focus { border: 2px solid $sky; padding: 6px 13px; }
+QPushButton:disabled { background: transparent; border-color: $line; color: #73899A; }
+QPushButton#primary { background: $yellow; border-color: $yellow; color: $ink; }
+QPushButton#primary:hover { background: #FFDF73; border-color: #FFDF73; }
+QPushButton#primary:pressed { background: #E5B925; }
+QPushButton#primary:focus { border: 2px solid $cream; }
+QPushButton#primary:disabled { background: $raised; border-color: $raised; color: #8A9DAC; }
+QPushButton#danger { background: transparent; border-color: #6B4A4B; color: $coral; }
+QPushButton#danger:hover { background: $coral_tint; }
+QPushButton#danger:focus { border-color: $coral; }
+QPushButton#danger:disabled { border-color: $line; color: #73899A; }
+QPushButton#arrow { min-width: 18px; padding: 7px 6px; }
+QPushButton#arrow:focus { padding: 6px 5px; }
+
+/* Fields */
+QLineEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {
+    background: $navy; border: 1px solid #3A5669; border-radius: 8px; color: $cream;
+    min-height: 20px; padding: 6px 10px;
+    selection-background-color: $yellow; selection-color: $ink;
+}
+QLineEdit:hover, QPlainTextEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {
+    border-color: #557489;
+}
+QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {
+    border: 2px solid $yellow; padding: 5px 9px;
+}
+QComboBox:disabled, QAbstractSpinBox:disabled { border-color: $line; color: #73899A; }
+QComboBox::drop-down, QDateTimeEdit::drop-down {
+    subcontrol-origin: padding; subcontrol-position: center right; border: none; width: 28px;
+}
+QComboBox::down-arrow, QDateTimeEdit::down-arrow {
+    image: url("$assets/chevron-down.svg"); height: 14px; width: 14px;
+}
+QTimeEdit::up-button, QTimeEdit::down-button {
+    subcontrol-origin: border; background: transparent; border: none; width: 24px;
+}
+QTimeEdit::up-button { subcontrol-position: top right; margin-top: 3px; }
+QTimeEdit::down-button { subcontrol-position: bottom right; margin-bottom: 3px; }
+QTimeEdit::up-arrow { image: url("$assets/chevron-up.svg"); height: 11px; width: 11px; }
+QTimeEdit::down-arrow { image: url("$assets/chevron-down.svg"); height: 11px; width: 11px; }
+QComboBoxPrivateContainer { background: $raised; border: 1px solid #3A5669; }
+QComboBox QAbstractItemView {
+    background: $raised; border: none; color: $cream; outline: none; padding: 4px;
+}
+QMenu {
+    background: $raised; border: 1px solid #3A5669; color: $cream; font-size: 10pt; padding: 4px;
+}
+QComboBox QAbstractItemView::item { min-height: 28px; padding: 0 8px; }
+QComboBox QAbstractItemView::item:selected, QMenu::item:selected {
+    background: $yellow; border-radius: 5px; color: $ink;
+}
+QMenu::item { padding: 7px 26px 7px 12px; }
+QMenu::separator { background: $line; height: 1px; margin: 4px 8px; }
+
+/* The pop-up calendar of date fields; these names are Qt's own */
+#qt_calendar_navigationbar { background: $raised; }
+#qt_calendar_navigationbar QToolButton {
+    background: transparent; border: none; border-radius: 6px; color: $cream;
+    font-weight: 600; margin: 4px 2px; padding: 4px 8px;
+}
+#qt_calendar_navigationbar QToolButton:hover { background: $hover; }
+#qt_calendar_prevmonth { qproperty-icon: url("$assets/chevron-left.svg"); }
+#qt_calendar_nextmonth { qproperty-icon: url("$assets/chevron-right.svg"); }
+QCalendarWidget QAbstractItemView {
+    background: $navy; outline: none; selection-background-color: $yellow; selection-color: $ink;
+}
+
+QCheckBox { spacing: 8px; }
+QCheckBox::indicator {
+    background: $navy; border: 1px solid #557489; border-radius: 5px; height: 17px; width: 17px;
+}
+QCheckBox::indicator:hover, QCheckBox::indicator:focus { border-color: $yellow; }
+QCheckBox::indicator:checked {
+    background: $yellow; border-color: $yellow; image: url("$assets/check-dark.svg");
+}
+QCheckBox::indicator:disabled { background: transparent; border-color: $line; }
+QCheckBox:focus { color: $yellow; }
+
+/* Panels and dashboard */
+#panel { background: $surface; border: 1px solid #1F3646; border-radius: 14px; }
+#row { background: transparent; border: 1px solid transparent; border-radius: 8px; }
+#row:hover { background: $raised; }
+#row:focus { border-color: $yellow; }
+#rowTitle { font-weight: 600; }
+#due { color: $muted; font-size: 9pt; }
+#due[overdue="true"] { color: $coral; font-weight: 600; }
+
+/* Week */
+#day { background: $navy; border: 1px solid $navy; border-radius: 10px; }
+#day[today="true"] { border-color: $yellow; }
+#dayName { color: $muted; font-size: 9pt; font-weight: 600; }
+#dayNumber {
+    border-radius: 9px; font-family: $display_font; font-size: 11pt; font-weight: 600;
+    padding: 1px 6px;
+}
+#dayNumber[today="true"] { background: $yellow; color: $ink; }
+#addOnDay { background: transparent; border: none; border-radius: 6px; padding: 3px; }
+#addOnDay:hover, #addOnDay:focus { background: $hover; }
+#item { background: $raised; border: none; border-left: 3px solid $sky; border-radius: 4px; }
+#item[kind="event"] { border-left-color: $yellow; }
+#item[kind="external"] { border-left-color: $violet; }
+#item[kind="pto"] { border-left-color: $mint; }
+#item[kind="overdue"] { border-left-color: $coral; }
+#item:hover, #item:focus { background: $hover; }
+#itemTitle { font-size: 9pt; }
+#itemDetail { color: $muted; font-size: 8pt; }
+#item[kind="overdue"] #itemDetail { color: $coral; }
+
+/* Reminders */
+#reminders { background: $yellow; }
+#reminders QLabel { color: $ink; font-weight: 600; }
+#reminders QPushButton { background: $ink; border-color: $ink; }
+
+/* Board */
+#column { background: $surface; border: 1px solid #1F3646; border-radius: 14px; }
+#column[dropTarget="true"] { background: #1C3546; border-color: $yellow; }
+#count {
+    background: $raised; border-radius: 9px; color: $cream; font-size: 9pt; font-weight: 700;
+    padding: 1px 8px;
+}
+#card { background: $raised; border: 1px solid $line; border-radius: 10px; }
+#card:hover { background: #243E50; border-color: #557489; }
+#card:focus { border-color: $yellow; }
+#cardTitle { font-size: 10pt; font-weight: 600; }
+#card[done="true"] #cardTitle { color: $muted; }
+#cardDetail { color: $muted; font-size: 9pt; }
+#cardDetail[overdue="true"] { color: $coral; font-weight: 600; }
+#openWork { color: $yellow; font-size: 9pt; font-weight: 600; }
+#tag { border-radius: 8px; font-size: 8pt; font-weight: 700; padding: 2px 8px; }
+
+/* Tables and lists */
+QTableWidget, QListWidget {
+    background: $navy; border: 1px solid #1F3646; border-radius: 10px; font-size: 10pt;
+    outline: none; selection-background-color: $hover; selection-color: $cream;
+}
+QTableWidget::item { border-bottom: 1px solid #1A2F3E; padding: 0 10px; }
+QListWidget { padding: 4px; }
+QListWidget::item { border-radius: 6px; min-height: 24px; padding: 4px 8px; }
+QListWidget::item:selected { background: $hover; color: $cream; }
+QHeaderView { background: transparent; }
+QHeaderView::section {
+    background: transparent; border: none; border-bottom: 1px solid $line; color: $muted;
+    font-size: 9pt; font-weight: 600; padding: 9px 10px;
+}
+
+/* Scrolling */
+QScrollArea, #scrollContent { background: transparent; border: none; }
+QScrollBar:vertical { background: transparent; margin: 2px; width: 12px; }
+QScrollBar:horizontal { background: transparent; height: 12px; margin: 2px; }
+QScrollBar::handle { background: #3A5669; border-radius: 4px; min-height: 32px; min-width: 32px; }
+QScrollBar::handle:hover { background: #557489; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+""")

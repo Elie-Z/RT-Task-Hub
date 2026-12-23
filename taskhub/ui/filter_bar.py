@@ -1,10 +1,13 @@
 """Search box and filters shown above the board."""
 
 from PySide6.QtCore import QSignalBlocker, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QWidget
 
 from taskhub.core.models import Priority
 from taskhub.core.task_filter import TaskFilter
+from taskhub.ui.icons import dot, icon
+from taskhub.ui.theme import MUTED, PRIORITY_COLORS
+from taskhub.ui.widgets import button
 
 
 class FilterBar(QWidget):
@@ -16,6 +19,7 @@ class FilterBar(QWidget):
         self.search.setPlaceholderText("Search titles and notes (Ctrl+F)")
         self.search.setAccessibleName("Search tasks")
         self.search.setClearButtonEnabled(True)
+        self.search.addAction(icon("search", MUTED), QLineEdit.ActionPosition.LeadingPosition)
 
         self.category = QComboBox()
         self.category.setAccessibleName("Filter by category")
@@ -25,9 +29,11 @@ class FilterBar(QWidget):
         self.priority.setAccessibleName("Filter by priority")
         self.priority.addItem("All priorities")
         for priority in Priority:
-            self.priority.addItem(f"{priority} priority", priority.value)
+            self.priority.addItem(
+                dot(PRIORITY_COLORS[priority]), f"{priority} priority", priority.value
+            )
 
-        self.clear_button = QPushButton("Clear filters")
+        self.clear_button = button("Clear filters", "x")
         self.clear_button.setEnabled(False)
 
         layout = QHBoxLayout(self)

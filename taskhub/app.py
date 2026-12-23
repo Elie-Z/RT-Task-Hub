@@ -9,7 +9,6 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from taskhub import APP_NAME, __version__, single_instance
@@ -24,8 +23,7 @@ from taskhub.database.team_repository import TeamRepository
 from taskhub.sync.calendar_feed import parse_events
 from taskhub.ui.icon import create_icon
 from taskhub.ui.main_window import MainWindow
-from taskhub.ui.theme import STYLESHEET
-
+from taskhub.ui.theme import apply_theme
 
 # Read by the launcher after an update, to try a new version before using it.
 SELF_CHECK_OPTION = "--self-check"
@@ -53,7 +51,7 @@ def run() -> int:
     app = _create_application()
     if not single_instance.acquire(single_instance.app_lock()):
         QMessageBox.information(
-            None, APP_NAME, "RT Task Hub is already open. Look for it on the taskbar."
+            None, APP_NAME, f"{APP_NAME} is already open. Look for it on the taskbar."
         )
         return 0
     sys.excepthook = _show_unexpected_error
@@ -82,9 +80,7 @@ def _create_application() -> QApplication:
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setWindowIcon(create_icon())
-    app.setStyle("Fusion")
-    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-    app.setStyleSheet(STYLESHEET)
+    apply_theme(app)
     return app
 
 

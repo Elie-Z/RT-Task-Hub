@@ -68,7 +68,7 @@ def publish(server, version, checksum=None, files=None, **details):
     folder, address = server
     name = updater.package_name(version)
     with zipfile.ZipFile(folder / name, "w") as archive:
-        archive.writestr("RT Task Hub/RT Task Hub.exe", "launcher")
+        archive.writestr("RT Task Hub/RTEM Task Hub.exe", "launcher")
         for file in files if files is not None else [updater.APP_EXE, "_internal/library.dll"]:
             archive.writestr(f"RT Task Hub/app/{version}/{file}", version)
     checksum = checksum or hashlib.sha256((folder / name).read_bytes()).hexdigest()
@@ -192,7 +192,7 @@ def test_old_version_is_kept_if_the_new_one_does_not_start(server, apps, self_ch
 
 
 def test_missing_program_files_are_explained(tmp_path):
-    assert "install RT Task Hub again" in launch(tmp_path)[0]
+    assert "install RTEM Task Hub again" in launch(tmp_path)[0]
 
 
 def test_lock_is_exclusive_and_depends_on_the_data_folder(tmp_path, monkeypatch):

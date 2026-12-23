@@ -1,4 +1,4 @@
-"""The launcher: updates RT Task Hub if needed, then starts it.
+"""The launcher: updates RTEM Task Hub if needed, then starts it.
 
 This is the program that users open. It is packaged on its own, without Qt, so it
 must not import anything from taskhub that uses PySide6.
@@ -33,19 +33,29 @@ class LauncherWindow:
         self.root = tk.Tk()
         self.root.title(APP_NAME)
         self.root.resizable(False, False)
-        self.root.configure(bg="#FFFFFF", padx=28, pady=22)
+        self.root.configure(bg="#0E1E2A", padx=28, pady=22)
         try:
             self.root.iconbitmap(sys.executable)
         except tk.TclError:
             pass  # only the window icon is missing
 
         tk.Label(
-            self.root, text=APP_NAME, bg="#FFFFFF", fg="#1F2A37", font=("Segoe UI", 15, "bold")
+            self.root, text=APP_NAME, bg="#0E1E2A", fg="#F3EEE8", font=("Bahnschrift", 17, "bold")
         ).pack(anchor="w")
         self._status = tk.Label(
-            self.root, bg="#FFFFFF", fg="#566273", font=("Segoe UI", 10), width=46, anchor="w"
+            self.root, bg="#0E1E2A", fg="#A9B9C6", font=("Segoe UI", 10), width=46, anchor="w"
         )
         self._status.pack(anchor="w", pady=(4, 12))
+        style = ttk.Style()
+        style.theme_use("clam")  # the Windows style ignores colours
+        style.configure(
+            "Horizontal.TProgressbar",
+            background="#FED140",
+            lightcolor="#FED140",
+            darkcolor="#FED140",
+            troughcolor="#2B3E4E",
+            bordercolor="#2B3E4E",
+        )
         self._bar = ttk.Progressbar(self.root, length=370)
         self._bar.pack(fill="x")
         self._show("Starting…", None)
@@ -100,7 +110,7 @@ def update_and_start(apps: Path, report: updater.Report) -> str | None:
     """Update if needed and start the application. Returns an error to show, if any."""
     installed = updater.installed_versions(apps)
     if not installed:
-        return "The program files are missing. Please install RT Task Hub again. Your data is safe."
+        return f"The program files are missing. Please install {APP_NAME} again. Your data is safe."
     version = installed[0]
     problem = None
 
@@ -125,14 +135,14 @@ def update_and_start(apps: Path, report: updater.Report) -> str | None:
     except updater.UpdateError as error:
         log.error("Update failed: %s", error)
         problem = (
-            f"RT Task Hub could not be updated, so version {version} was started instead. "
+            f"{APP_NAME} could not be updated, so version {version} was started instead. "
             f"It will try again next time.\n\n{error}"
         )
         report(f"The update did not work. Starting version {version}…", None)
 
     if not _start(apps / version / updater.APP_EXE):
         log.error("Version %s did not start", version)
-        return f"RT Task Hub version {version} did not start. Your data has not been changed."
+        return f"{APP_NAME} version {version} did not start. Your data has not been changed."
     updater.remove_other_versions(apps, keep=version)
     return problem
 
@@ -177,7 +187,9 @@ def main() -> int:
     _set_up_log()
     if single_instance.is_held(single_instance.app_lock()):
         log.info("Already open")
-        _show_message("RT Task Hub is already open. Look for it on the taskbar.", messagebox.showinfo)
+        _show_message(
+            f"{APP_NAME} is already open. Look for it on the taskbar.", messagebox.showinfo
+        )
         return 0
 
     # A packaged program passes its own library folder on to programs it starts,

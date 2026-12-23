@@ -1,8 +1,11 @@
 <#
   Builds the files for a GitHub release in dist\release:
-    RT-Task-Hub-Setup-<version>.exe      installer
+    RTEM-Task-Hub-Setup-<version>.exe    installer
     RT-Task-Hub-<version>-portable.zip   portable version, also used for updates
     SHA256SUMS.txt                       checksums, which the launcher verifies
+
+  The product was first called RT Task Hub. The ZIP and the folder in it keep that name,
+  because launchers that are already installed look for it.
 
   Run from anywhere:  powershell -ExecutionPolicy Bypass -File release\build.ps1
   Needs .venv with requirements-dev.txt installed, and Inno Setup 6.
@@ -33,15 +36,16 @@ Assert-Success "Creating the icon"
 
 $common = "--noconfirm", "--windowed", "--log-level", "WARN", "--icon", "$Root\build\icon.ico",
     "--workpath", "build", "--specpath", "build"
-& $Python -m PyInstaller @common --name TaskHub --distpath build\app --exclude-module tkinter main.py
+& $Python -m PyInstaller @common --name TaskHub --distpath build\app --exclude-module tkinter `
+    --add-data "$Root\taskhub\ui\assets;taskhub\ui\assets" main.py
 Assert-Success "Packaging the application"
-& $Python -m PyInstaller @common --name "RT Task Hub" --distpath build\launcher --onefile `
+& $Python -m PyInstaller @common --name "RTEM Task Hub" --distpath build\launcher --onefile `
     --exclude-module PySide6 launcher.py
 Assert-Success "Packaging the launcher"
 
 $product = "dist\RT Task Hub"
 New-Item -ItemType Directory "$product\app" | Out-Null
-Copy-Item "build\launcher\RT Task Hub.exe" $product
+Copy-Item "build\launcher\RTEM Task Hub.exe" $product
 Copy-Item build\app\TaskHub "$product\app\$Version" -Recurse
 
 $zip = "dist\release\RT-Task-Hub-$Version-portable.zip"

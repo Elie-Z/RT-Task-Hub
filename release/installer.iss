@@ -4,8 +4,10 @@
 ; update the program files later. User data is in %LOCALAPPDATA%\RT Task Hub, which
 ; is never touched here: not when installing, upgrading or uninstalling.
 
-#define AppName "RT Task Hub"
-#define Launcher "RT Task Hub.exe"
+#define AppName "RTEM Task Hub"
+#define Launcher "RTEM Task Hub.exe"
+; What version 1.0 was called. The folder that build.ps1 creates still has this name.
+#define OriginalName "RT Task Hub"
 
 [Setup]
 ; Identifies the application to Windows. Never change it.
@@ -24,7 +26,7 @@ SetupIconFile=..\build\icon.ico
 UninstallDisplayIcon={app}\{#Launcher}
 UninstallDisplayName={#AppName}
 OutputDir=..\dist\release
-OutputBaseFilename=RT-Task-Hub-Setup-{#AppVersion}
+OutputBaseFilename=RTEM-Task-Hub-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -36,9 +38,13 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"
 [InstallDelete]
 ; Program files of other versions. The launcher always uses the newest one it finds.
 Type: filesandordirs; Name: "{app}\app"
+; The launcher and shortcuts of version 1.0, which are replaced by renamed ones.
+Type: files; Name: "{app}\{#OriginalName}.exe"
+Type: files; Name: "{autoprograms}\{#OriginalName}.lnk"
+Type: files; Name: "{autodesktop}\{#OriginalName}.lnk"
 
 [Files]
-Source: "..\dist\{#AppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "..\dist\{#OriginalName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 ; The ID matches the one the application sets, so that pinning its window to the

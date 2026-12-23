@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from taskhub import APP_NAME
+from taskhub import ORIGINAL_NAME
 
 DATABASE_FILENAME = "taskhub.db"
 
@@ -23,8 +23,17 @@ def data_directory() -> Path:
 
     local_app_data = os.environ.get("LOCALAPPDATA")
     base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
-    return base / APP_NAME
+    return base / ORIGINAL_NAME
 
 
 def database_path() -> Path:
     return data_directory() / DATABASE_FILENAME
+
+
+def logo_path() -> Path:
+    """Return where a company logo can be placed, to be shown in the window.
+
+    It is kept with the user's data because the logo belongs to the company: it is
+    not part of the application or its public repository.
+    """
+    return data_directory() / "logo.png"

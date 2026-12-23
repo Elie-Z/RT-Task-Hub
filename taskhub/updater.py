@@ -2,7 +2,7 @@
 
 Each version lives in its own folder, and the newest complete one is used:
 
-    RT Task Hub.exe          the launcher
+    RTEM Task Hub.exe        the launcher
     app/1.0.0/TaskHub.exe    the application
 
 An update is downloaded, verified, unpacked and test-started in a separate
@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from taskhub import APP_NAME, UPDATE_REPOSITORY
+from taskhub import ORIGINAL_NAME, UPDATE_REPOSITORY
 
 APP_EXE = "TaskHub.exe"
 CHECKSUMS_FILE = "SHA256SUMS.txt"
@@ -60,6 +60,7 @@ class Release:
 
 def package_name(version: str) -> str:
     """The portable ZIP is also what the launcher downloads to update itself from."""
+    # Installed launchers expect this name, so it stays as it was in version 1.0.
     return f"RT-Task-Hub-{version}-portable.zip"
 
 
@@ -166,7 +167,7 @@ def _verify(package: Path, checksums: Path) -> None:
 
 
 def _unpack(package: Path, version: str, target: Path) -> Path:
-    prefix = f"{APP_NAME}/app/{version}/"
+    prefix = f"{ORIGINAL_NAME}/app/{version}/"
     with zipfile.ZipFile(package) as archive:
         # The ZIP also holds the launcher, which cannot replace itself while running.
         archive.extractall(

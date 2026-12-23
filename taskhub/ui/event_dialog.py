@@ -8,18 +8,16 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDateTimeEdit,
     QDialog,
-    QFormLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from taskhub.core.events import CalendarEvent
+from taskhub.ui.forms import FormLayout, button_row, delete_button, dialog_layout, with_calendar
 
 REMINDER_CHOICES = (
     ("No reminder", None),
@@ -43,12 +41,12 @@ class EventDialog(QDialog):
         super().__init__(parent)
         self.delete_confirmed = False
         self.setWindowTitle("Edit event" if event else "New event")
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(540)
 
         self.title = QLineEdit()
         self.all_day = QCheckBox("All day")
-        self.start = _date_time_edit()
-        self.end = _date_time_edit()
+        self.start = with_calendar(QDateTimeEdit())
+        self.end = with_calendar(QDateTimeEdit())
         self.reminder = create_reminder_choice()
         self.help = QLabel(objectName="secondary")
         self.help.setWordWrap(True)
@@ -65,32 +63,22 @@ class EventDialog(QDialog):
         cancel_button.setAutoDefault(False)
         cancel_button.clicked.connect(self.reject)
 
-        form = QFormLayout()
-        form.setVerticalSpacing(12)
-        form.setHorizontalSpacing(16)
-        form.addRow("&Title", self.title)
-        form.addRow("", self.all_day)
-        form.addRow("&Starts", self.start)
-        form.addRow("&Ends", self.end)
-        form.addRow("&Reminder", self.reminder)
-        form.addRow("", self.help)
-        form.addRow("&Notes", self.notes)
+        form = FormLayout()
+        form.add_row(("&Title", self.title))
+        form.add_row(("&Starts", self.start), ("&Ends", self.end))
+        form.add_row(("", self.all_day))
+        form.add_row(("&Reminder", self.reminder))
+        form.add_row(("", self.help))
+        form.add_row(("&Notes", self.notes))
 
-        buttons = QHBoxLayout()
+        left = ()
         if event:
-            delete_button = QPushButton("Delete event…", objectName="danger")
-            delete_button.setAutoDefault(False)
-            delete_button.clicked.connect(self._confirm_delete)
-            buttons.addWidget(delete_button)
-        buttons.addStretch()
-        buttons.addWidget(cancel_button)
-        buttons.addWidget(self.save_button)
+            left = (delete_button("Delete event…"),)
+            left[0].clicked.connect(self._confirm_delete)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 20)
-        layout.setSpacing(18)
+        layout = dialog_layout(self, "calendar")
         layout.addLayout(form)
-        layout.addLayout(buttons)
+        layout.addLayout(button_row(left, (cancel_button, self.save_button)))
 
         if event:
             self._load(event)
@@ -154,6 +142,7 @@ class EventDialog(QDialog):
         else:
             self.help.setText("Reminders for all-day events count from 9:00." if all_day else "")
             valid = True
+        self.help.setVisible(bool(self.help.text()))
         self.save_button.setEnabled(valid and bool(value.title))
 
     def _confirm_delete(self) -> None:
@@ -174,9 +163,3 @@ def create_reminder_choice() -> QComboBox:
     for label, minutes in REMINDER_CHOICES:
         combo.addItem(label, minutes)
     return combo
-
-
-def _date_time_edit() -> QDateTimeEdit:
-    field = QDateTimeEdit()
-    field.setCalendarPopup(True)
-    return field

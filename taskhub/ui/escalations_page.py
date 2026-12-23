@@ -8,10 +8,8 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QCompleter,
     QDialog,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -19,13 +17,16 @@ from PySide6.QtWidgets import (
 from taskhub.core.escalations import Escalation, EscalationStatus
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.ui.formatting import format_date
+from taskhub.ui.forms import optional
 from taskhub.ui.record_dialog import RecordDialog, date_edit, enum_choice, notes_edit
-from taskhub.ui.record_table import ATTENTION, DONE, REFUSED, RecordTable, record_panel
+from taskhub.ui.record_table import RecordTable, record_panel
+from taskhub.ui.theme import APRICOT, CORAL, MINT
+from taskhub.ui.widgets import button
 
 _STATUS_COLORS = {
-    EscalationStatus.OPEN: ATTENTION,
+    EscalationStatus.OPEN: APRICOT,
     EscalationStatus.WAITING: None,
-    EscalationStatus.RESOLVED: DONE,
+    EscalationStatus.RESOLVED: MINT,
 }
 
 
@@ -48,18 +49,20 @@ class EscalationsPage(QWidget):
         self.summary = QLabel(objectName="secondary")
         self.show_resolved = QCheckBox("Show resolved")
         self.show_resolved.toggled.connect(self._show_records)
-        self.add_button = QPushButton("Add escalation")
+        self.add_button = button("Add escalation", "plus")
         self.add_button.clicked.connect(self.add)
         self.status_buttons = {
-            EscalationStatus.RESOLVED: QPushButton("Resolve"),
-            EscalationStatus.WAITING: QPushButton("Mark as waiting"),
-            EscalationStatus.OPEN: QPushButton("Mark as open"),
+            EscalationStatus.RESOLVED: button("Resolve", "check"),
+            EscalationStatus.WAITING: button("Mark as waiting", "clock"),
+            EscalationStatus.OPEN: button("Mark as open", "flag"),
         }
-        for status, button in self.status_buttons.items():
-            button.clicked.connect(lambda _=False, status=status: self._set_status(status))
+        for status, status_button in self.status_buttons.items():
+            status_button.clicked.connect(
+                lambda _=False, status=status: self._set_status(status)
+            )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 24)
+        layout.setContentsMargins(24, 4, 24, 24)
         layout.addWidget(
             record_panel(
                 "Client escalations",
@@ -115,7 +118,7 @@ class EscalationsPage(QWidget):
         if escalation.due_date:
             text = format_date(escalation.due_date, self._today)
             overdue = escalation.is_overdue(self._today)
-            due = (f"{text}, overdue", REFUSED) if overdue else (text, None)
+            due = (f"{text}, overdue", CORAL) if overdue else (text, None)
         status = escalation.status.value
         if escalation.resolved_on:
             status = f"{status} {format_date(escalation.resolved_on, self._today)}"
@@ -130,8 +133,8 @@ class EscalationsPage(QWidget):
 
     def _update_controls(self) -> None:
         escalation = self.table.selected_record()
-        for status, button in self.status_buttons.items():
-            button.setEnabled(escalation is not None and escalation.status != status)
+        for status, status_button in self.status_buttons.items():
+            status_button.setEnabled(escalation is not None and escalation.status != status)
 
 
 class EscalationDialog(RecordDialog):
@@ -142,7 +145,7 @@ class EscalationDialog(RecordDialog):
         today: date,
         escalation: Escalation | None = None,
     ) -> None:
-        super().__init__(parent, "escalation", is_new=escalation is None)
+        super().__init__(parent, "escalation", "flag", is_new=escalation is None)
         self._id = escalation.id if escalation else None
         self._resolved_on = escalation.resolved_on if escalation else None
 
@@ -169,16 +172,12 @@ class EscalationDialog(RecordDialog):
                 self.has_due_date.setChecked(True)
                 self.due_date.setDate(escalation.due_date)
 
-        due_row = QHBoxLayout()
-        due_row.addWidget(self.has_due_date)
-        due_row.addWidget(self.due_date, stretch=1)
-        self.form.addRow("&Client", self.client)
-        self.form.addRow("&Issue", self.issue)
-        self.form.addRow("Ne&xt step", self.next_step)
-        self.form.addRow("Due", due_row)
-        self.form.addRow("&Status", self.status)
-        self.form.addRow("&Opened", self.opened_on)
-        self.form.addRow("&Notes", self.notes)
+        self.form.add_row(("&Client", self.client))
+        self.form.add_row(("&Issue", self.issue))
+        self.form.add_row(("Ne&xt step", self.next_step))
+        self.form.add_row(("Due", optional(self.has_due_date, self.due_date)))
+        self.form.add_row(("&Status", self.status), ("&Opened", self.opened_on))
+        self.form.add_row(("&Notes", self.notes))
 
         self.client.textChanged.connect(self._update_controls)
         self.issue.textChanged.connect(self._update_controls)

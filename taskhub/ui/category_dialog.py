@@ -1,16 +1,11 @@
 """Window for adding and renaming categories."""
 
-from PySide6.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QListWidget,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QDialog, QListWidget, QPushButton, QWidget
 
 from taskhub.database.category_repository import CategoryRepository
+from taskhub.ui.forms import button_row, dialog_layout
 from taskhub.ui.name_prompt import ask_and_save_name
+from taskhub.ui.widgets import button
 
 
 class CategoryDialog(QDialog):
@@ -20,28 +15,20 @@ class CategoryDialog(QDialog):
         super().__init__(parent)
         self._categories = categories
         self.setWindowTitle("Categories")
-        self.setMinimumSize(400, 380)
+        self.setMinimumSize(440, 460)
 
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(self.rename_selected)
-        add_button = QPushButton("Add…")
+        add_button = button("Add…", "plus")
         add_button.clicked.connect(self.add)
         rename_button = QPushButton("Rename…")
         rename_button.clicked.connect(self.rename_selected)
         close_button = QPushButton("Close")
         close_button.clicked.connect(self.accept)
 
-        buttons = QHBoxLayout()
-        buttons.addWidget(add_button)
-        buttons.addWidget(rename_button)
-        buttons.addStretch()
-        buttons.addWidget(close_button)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 16)
-        layout.setSpacing(14)
+        layout = dialog_layout(self, "tag", "Tasks are grouped by these. Renaming keeps their tasks.")
         layout.addWidget(self.list)
-        layout.addLayout(buttons)
+        layout.addLayout(button_row((add_button, rename_button), (close_button,)))
         self._reload()
 
     def add(self) -> None:

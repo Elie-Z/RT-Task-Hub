@@ -3,10 +3,18 @@ from datetime import date, timedelta
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QDrag, QDragEnterEvent, QDropEvent
+from PySide6.QtGui import QDrag, QDragEnterEvent, QDropEvent, QPixmap
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QToolButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QInputDialog,
+    QLabel,
+    QMessageBox,
+    QToolButton,
+)
 
+from taskhub.config import logo_path
 from taskhub.core.models import Priority, Repeat, Status
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
@@ -18,14 +26,13 @@ from taskhub.ui import main_window as main_window_module
 from taskhub.ui.formatting import format_date
 from taskhub.ui.main_window import MainWindow
 from taskhub.ui.task_dialog import TaskDialog
-from taskhub.ui.theme import STYLESHEET
+from taskhub.ui.theme import apply_theme
 
 
 @pytest.fixture(scope="session")
 def app():
     app = QApplication.instance() or QApplication([])
-    app.setStyle("Fusion")
-    app.setStyleSheet(STYLESHEET)
+    apply_theme(app)
     return app
 
 
@@ -127,7 +134,7 @@ def test_dragging_a_card_to_another_column_moves_the_task(window, tasks, monkeyp
     assert tasks.get(1).status == Status.COMPLETED
     assert titles(window, Status.COMPLETED) == ["Review pending PTO requests"]
     assert figures(window) == (11, 2, 1, 0)
-    assert window.dashboard.progress_bar.value() == 9
+    assert window.dashboard.progress_ring.value() == 9
 
 
 def test_card_menu_moves_the_task(window, tasks):
@@ -293,7 +300,7 @@ def test_empty_database_shows_zero_progress(window, tasks):
         tasks.delete(task.id)
     window.refresh()
     assert figures(window) == (0, 0, 0, 0)
-    assert window.dashboard.progress_bar.value() == 0
+    assert window.dashboard.progress_ring.value() == 0
 
 
 def test_searching_and_filtering_the_board(window):
@@ -317,7 +324,12 @@ def test_searching_and_filtering_the_board(window):
     assert to_do.count.text() == "9"
     assert filters.search.text() == ""
     QTest.qWait(400)  # the search box fades out its own clear icon
-    assert not any(b.isVisible() and b.property("opacity") for b in filters.search.findChildren(QToolButton))
+    clear_icon = next(
+        button
+        for button in filters.search.findChildren(QToolButton)
+        if button.defaultAction().objectName() == "_q_qlineeditclearaction"
+    )
+    assert not (clear_icon.isVisible() and clear_icon.property("opacity"))
     assert not filters.clear_button.isEnabled()
 
 
@@ -348,3 +360,67 @@ def test_find_shortcut_opens_the_search_box(window):
 
     assert window.pages.currentWidget() is window.board
     assert window.focusWidget() is window.board.filters.search
+
+
+def test_up_next_lists_open_tasks_by_due_date_and_opens_them(window, tasks):
+    task = tasks.add("Due soon", "Coaching", Priority.LOW, due_date=date.today())
+    window.refresh()
+    window.page_buttons.button(0).click()
+    rows = window.dashboard._up_next.findChildren(QFrame, "row")
+    assert [row.task.title for row in rows[:3]] == [
+        "Due soon",
+        "Plot approved PTO",
+        "Review pending PTO requests",
+    ]
+    assert window.dashboard.open_count.text() == "12 open, 5 more on the board"
+
+    during_dialog(lambda dialog: (dialog.title.setText("Renamed"), dialog.save_button.click()))
+    QTest.mouseClick(rows[0], Qt.MouseButton.LeftButton)
+    QTest.qWait(200)
+    assert tasks.get(task.id).title == "Renamed"
+
+
+def test_every_page_has_its_own_heading(window):
+    headings = set()
+    for index in range(4):
+        window.page_buttons.button(index).click()
+        assert window.pages.currentIndex() == index
+        headings.add(window.page_title.text())
+    assert len(headings) == 4
+
+
+def test_sidebar_shrinks_to_icons_in_a_narrow_window(window):
+    board = window.page_buttons.button(1)
+    # Tests run without the real fonts, and the stand-in makes everything wider.
+    window.setMinimumSize(1, 1)
+    window.resize(1220, 700)
+    assert board.text().strip() == "Board"
+    window.resize(900, 700)
+    QTest.qWait(20)
+    assert board.text() == ""
+    assert board.toolTip() == "Board"
+    window.resize(1220, 700)
+    assert board.text().strip() == "Board"
+
+
+@pytest.mark.parametrize("content", [None, b"not an image"])
+def test_window_opens_without_a_usable_logo(app, db_path, content):
+    if content:
+        logo_path().parent.mkdir(parents=True)
+        logo_path().write_bytes(content)
+    with closing(open_database(db_path)) as connection:
+        window = create_window(connection)
+        assert window.findChild(QLabel, "logo") is None
+        window.deleteLater()
+
+
+def test_company_logo_is_scaled_to_fit(app, db_path):
+    logo_path().parent.mkdir(parents=True)
+    image = QPixmap(1000, 100)
+    image.fill()
+    image.save(str(logo_path()))
+    with closing(open_database(db_path)) as connection:
+        window = create_window(connection)
+        size = window.findChild(QLabel, "logo").pixmap().deviceIndependentSize().toSize()
+        assert (size.width(), size.height()) == (150, 15)
+        window.deleteLater()

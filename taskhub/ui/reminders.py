@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
 
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.ui.formatting import describe_start
+from taskhub.ui.icons import pixmap
+from taskhub.ui.theme import INK
+from taskhub.ui.widgets import picture
 
 _CHECK_INTERVAL_MS = 20_000
 _NOTIFICATION_MS = 10_000
@@ -41,6 +44,8 @@ class ReminderBar(QFrame):
         dismiss_button.clicked.connect(self.dismiss)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(24, 8, 24, 8)
+        layout.setSpacing(12)
+        layout.addWidget(picture(pixmap("bell", INK)))
         layout.addWidget(self.text, stretch=1)
         layout.addWidget(dismiss_button)
 

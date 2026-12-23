@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from PySide6.QtCore import QLocale, Qt, Signal
+from PySide6.QtCore import QLocale, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -19,6 +19,9 @@ from taskhub.core.events import CalendarEvent, start_of_week
 from taskhub.core.models import Status, Task
 from taskhub.core.team import PtoRequest
 from taskhub.ui.formatting import event_time_on, format_date
+from taskhub.ui.icons import icon
+from taskhub.ui.theme import MUTED
+from taskhub.ui.widgets import ClickableFrame, button, plain_label
 
 
 class WeekView(QFrame):
@@ -40,26 +43,26 @@ class WeekView(QFrame):
         self.go_to(today)
 
         self.heading = QLabel(objectName="sectionTitle")
-        previous_button = QPushButton("‹", objectName="arrow")
+        previous_button = button("", "chevron-left", "arrow")
         previous_button.setToolTip("Previous week")
         previous_button.setAccessibleName("Previous week")
         previous_button.clicked.connect(lambda: self._move(-7))
-        next_button = QPushButton("›", objectName="arrow")
+        next_button = button("", "chevron-right", "arrow")
         next_button.setToolTip("Next week")
         next_button.setAccessibleName("Next week")
         next_button.clicked.connect(lambda: self._move(7))
         self.this_week_button = QPushButton("This week")
         self.this_week_button.clicked.connect(self.show_this_week)
-        calendars_button = QPushButton("Sync calendars…")
+        calendars_button = button("Sync calendars…", "sync")
         calendars_button.clicked.connect(self.calendars_requested)
-        self.add_button = QPushButton("Add event")
+        self.add_button = button("Add event", "plus")
         self.add_button.clicked.connect(self._add_on_best_day)
 
         controls = QHBoxLayout()
         controls.addWidget(self.heading)
         controls.addSpacing(8)
-        for button in (previous_button, self.this_week_button, next_button):
-            controls.addWidget(button)
+        for control in (previous_button, self.this_week_button, next_button):
+            controls.addWidget(control)
         controls.addStretch()
         controls.addWidget(calendars_button)
         controls.addWidget(self.add_button)
@@ -70,7 +73,7 @@ class WeekView(QFrame):
 
         self._days = QWidget()
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(18, 14, 18, 16)
+        self._layout.setContentsMargins(18, 16, 18, 16)
         self._layout.setSpacing(12)
         self._layout.addLayout(controls)
         self._layout.addWidget(self._days)
@@ -139,24 +142,31 @@ class WeekView(QFrame):
         # Equal widths, however long the titles inside are.
         frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         frame.setMinimumWidth(88)
-        frame.setMinimumHeight(170)
+        frame.setMinimumHeight(150)
 
-        name = QLabel(f"{day:%a} {day.day}", objectName="dayName")
-        if day == self._today:
-            name.setToolTip("Today")
+        is_today = day == self._today
+        name = QLabel(f"{day:%a}", objectName="dayName")
+        number = QLabel(str(day.day), objectName="dayNumber")
+        number.setProperty("today", is_today)
+        number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if is_today:
+            number.setToolTip("Today")
         add_button = QToolButton(objectName="addOnDay")
-        add_button.setText("+")
+        add_button.setIcon(icon("plus", MUTED))
+        add_button.setIconSize(QSize(13, 13))
         add_button.setToolTip(f"Add an event on {day:%A}")
         add_button.setAccessibleName(f"Add an event on {day:%A} {format_date(day, self._today)}")
         add_button.clicked.connect(lambda: self.add_requested.emit(day))
         header = QHBoxLayout()
+        header.setSpacing(3)
         header.addWidget(name)
+        header.addWidget(number)
         header.addStretch()
         header.addWidget(add_button)
 
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(5)
+        layout.setContentsMargins(8, 7, 7, 8)
+        layout.setSpacing(6)
         layout.addLayout(header)
         for event in events:
             if event.occurs_on(day):
@@ -201,39 +211,18 @@ class WeekView(QFrame):
         item.activated.connect(action, Qt.ConnectionType.QueuedConnection)
 
 
-class _Item(QFrame):
-    """One event or task. Click or press Enter to open it."""
-
-    activated = Signal()
+class _Item(ClickableFrame):
+    """One event, absence, task or escalation. Click or press Enter to open it."""
 
     def __init__(self, title: str, detail: str, kind: str) -> None:
-        super().__init__(objectName="item")
+        super().__init__("item")
         self.title = title
         self.detail = detail
         self.setProperty("kind", kind)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f"{title}, {detail}")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(7, 4, 5, 5)
-        layout.setSpacing(0)
+        layout.setContentsMargins(7, 5, 5, 6)
+        layout.setSpacing(1)
         for text, name in ((detail, "itemDetail"), (title, "itemTitle")):
-            label = QLabel(text, objectName=name)
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
-            layout.addWidget(label)
-
-    def mousePressEvent(self, event) -> None:
-        event.accept()
-
-    def mouseReleaseEvent(self, event) -> None:
-        released_inside = self.rect().contains(event.position().toPoint())
-        if event.button() == Qt.MouseButton.LeftButton and released_inside:
-            self.activated.emit()
-
-    def keyPressEvent(self, event) -> None:
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.activated.emit()
-        else:
-            super().keyPressEvent(event)
+            layout.addWidget(plain_label(text, name, wrap=True))

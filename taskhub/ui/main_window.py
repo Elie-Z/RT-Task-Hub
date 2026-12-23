@@ -6,13 +6,11 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -36,10 +34,13 @@ from taskhub.ui.escalations_page import EscalationsPage
 from taskhub.ui.event_dialog import EventDialog
 from taskhub.ui.formatting import describe_sync, event_time_on, format_date
 from taskhub.ui.reminders import ReminderBar
+from taskhub.ui.sidebar import Sidebar
 from taskhub.ui.task_dialog import TaskDialog
 from taskhub.ui.team_page import TeamPage
+from taskhub.ui.widgets import button
 
 _DAY_CHECK_INTERVAL_MS = 60_000
+_COMPACT_BELOW = 1040  # the window width at which the sidebar shrinks to icons
 
 
 class MainWindow(QMainWindow):
@@ -61,13 +62,14 @@ class MainWindow(QMainWindow):
         self._escalations = escalations
         self._today = date.today()
         self.setWindowTitle(APP_NAME)
-        self.resize(1120, 720)
+        self.resize(1220, 800)
 
         self.calendar_sync = CalendarSync(calendars, self)
         self.calendar_sync.updated.connect(self.refresh_week)
         self.reminders = ReminderBar(calendars, self)
 
         self.dashboard = Dashboard(self._today)
+        self.dashboard.task_requested.connect(self.edit_task)
         week = self.dashboard.week
         week.week_changed.connect(self.refresh_week)
         week.add_requested.connect(self.create_event)
@@ -83,16 +85,29 @@ class MainWindow(QMainWindow):
         self.escalations_page = EscalationsPage(escalations, self._today)
         self.escalations_page.changed.connect(self.refresh)
         week.escalation_requested.connect(self.escalations_page.open)
-        self.pages = QStackedWidget()
 
+        self.pages = QStackedWidget()
+        for page in (self.dashboard, self.board, self.team_page, self.escalations_page):
+            self.pages.addWidget(page)
+        self.sidebar = Sidebar()
+        self.sidebar.categories_requested.connect(self.manage_categories)
+        self.sidebar.calendars_requested.connect(self.manage_calendars)
+        self.sidebar.page_selected.connect(self._show_page)
+        self.page_buttons = self.sidebar.page_buttons
+
+        content = QVBoxLayout()
+        content.setSpacing(0)
+        content.addWidget(self.reminders)
+        content.addLayout(self._create_header())
+        content.addWidget(self.pages, stretch=1)
         container = QWidget()
-        layout = QVBoxLayout(container)
+        layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self._create_header())
-        layout.addWidget(self.reminders)
-        layout.addWidget(self.pages)
+        layout.addWidget(self.sidebar)
+        layout.addLayout(content, stretch=1)
         self.setCentralWidget(container)
+        container.setFocus()  # otherwise the first page's button starts with a focus frame
 
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), self, self.search_tasks)
 
@@ -112,41 +127,40 @@ class MainWindow(QMainWindow):
         self.reminders.stop()
         super().closeEvent(event)
 
-    def _create_header(self) -> QWidget:
-        header = QWidget(objectName="header")
-        header.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        layout = QHBoxLayout(header)
-        layout.setContentsMargins(24, 0, 24, 0)
-        layout.addWidget(QLabel(APP_NAME, objectName="appName"))
-        layout.addSpacing(20)
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.sidebar.set_compact(self.width() < _COMPACT_BELOW)
 
-        self.page_buttons = QButtonGroup(self)
-        for index, (name, page) in enumerate(
-            (
-                ("Dashboard", self.dashboard),
-                ("Board", self.board),
-                ("Team", self.team_page),
-                ("Escalations", self.escalations_page),
-            )
-        ):
-            self.pages.addWidget(page)
-            button = QPushButton(name, objectName="pageButton")
-            button.setCheckable(True)
-            self.page_buttons.addButton(button, index)
-            layout.addWidget(button)
-        self.page_buttons.button(0).setChecked(True)
-        self.page_buttons.idClicked.connect(self.pages.setCurrentIndex)
-        layout.addStretch()
+    def _create_header(self) -> QHBoxLayout:
+        self.page_title = QLabel(objectName="pageTitle")
+        self.page_subtitle = QLabel(objectName="secondary")
+        titles = QVBoxLayout()
+        titles.setSpacing(1)
+        titles.addWidget(self.page_title)
+        titles.addWidget(self.page_subtitle)
 
-        categories_button = QPushButton("Categories…")
-        categories_button.clicked.connect(self.manage_categories)
-        layout.addWidget(categories_button)
-        new_task_button = QPushButton("New task", objectName="primary")
+        new_task_button = button("New task", "plus", "primary")
         new_task_button.setShortcut(QKeySequence(QKeySequence.StandardKey.New))
         new_task_button.setToolTip("Create a task (Ctrl+N)")
         new_task_button.clicked.connect(self.create_task)
-        layout.addWidget(new_task_button)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(24, 20, 24, 16)
+        header.addLayout(titles, stretch=1)
+        header.addWidget(new_task_button)
         return header
+
+    def _show_page(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+        today = f"{self._today:%A} {self._today.day} {self._today:%B %Y}"
+        title, subtitle = (
+            ("Dashboard", f"{APP_NAME}  ·  {today}"),
+            ("Task board", "Drag a card to change its status, or click it to open it"),
+            ("Team", "PTO requests and time corrections"),
+            ("Escalations", "Client issues and their next steps"),
+        )[index]
+        self.page_title.setText(title)
+        self.page_subtitle.setText(subtitle)
 
     def refresh(self) -> None:
         """Show what is currently stored."""
@@ -158,6 +172,8 @@ class MainWindow(QMainWindow):
             not escalation.is_resolved for escalation in self._escalations.list_all()
         )
         self.board.show_tasks(tasks, categories, open_work, self._today)
+        escalations = open_work.pop(TrackedWork.ESCALATIONS)
+        self.sidebar.show_open_work(team=sum(open_work.values()), escalations=escalations)
         self.team_page.refresh(self._today)
         self.escalations_page.refresh(self._today)
         self.refresh_week()
@@ -281,5 +297,6 @@ class MainWindow(QMainWindow):
         self._today = date.today()
         if was_current_week:
             week.go_to(self._today)
+        self._show_page(self.pages.currentIndex())  # its heading can include the date
         self._tasks.reopen_repeating_tasks(self._today)
         self.refresh()

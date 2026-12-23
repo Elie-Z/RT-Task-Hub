@@ -3,18 +3,18 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
-    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from taskhub.database.team_repository import TeamRepository
+from taskhub.ui.forms import button_row, delete_button, dialog_layout
 from taskhub.ui.name_prompt import ask_and_save_name
+from taskhub.ui.widgets import button
 
 
 class MembersDialog(QDialog):
@@ -24,33 +24,26 @@ class MembersDialog(QDialog):
         super().__init__(parent)
         self._team = team
         self.setWindowTitle("RTs")
-        self.setMinimumSize(420, 400)
+        self.setMinimumSize(480, 460)
 
         self.empty_text = QLabel("Add the RTs you manage to get started.", objectName="secondary")
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(self.rename_selected)
-        self.add_button = QPushButton("Add…")
+        self.add_button = button("Add…", "plus")
         self.add_button.clicked.connect(self.add)
         self.rename_button = QPushButton("Rename…")
         self.rename_button.clicked.connect(self.rename_selected)
-        self.remove_button = QPushButton("Remove…", objectName="danger")
+        self.remove_button = delete_button("Remove…")
         self.remove_button.clicked.connect(self.remove_selected)
         close_button = QPushButton("Close")
         close_button.clicked.connect(self.accept)
 
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.add_button)
-        buttons.addWidget(self.rename_button)
-        buttons.addWidget(self.remove_button)
-        buttons.addStretch()
-        buttons.addWidget(close_button)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 16)
-        layout.setSpacing(14)
+        layout = dialog_layout(self, "users", "The people whose PTO and time you look after.")
         layout.addWidget(self.empty_text)
         layout.addWidget(self.list)
-        layout.addLayout(buttons)
+        layout.addLayout(
+            button_row((self.add_button, self.rename_button, self.remove_button), (close_button,))
+        )
         self._reload()
 
     def add(self) -> None:

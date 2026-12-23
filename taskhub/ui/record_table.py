@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
@@ -13,15 +13,11 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
-# Text colours for cells that need attention, or that are settled.
-ATTENTION = "#8A4B00"
-DONE = "#0B5F59"
-REFUSED = "#B42318"
-
+from taskhub.ui.icons import dot
+from taskhub.ui.widgets import panel
 
 class RecordTable(QTableWidget):
     """Double-click or press Enter to open a record.
@@ -42,7 +38,8 @@ class RecordTable(QTableWidget):
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setHighlightSections(False)
         self.verticalHeader().hide()
-        self.verticalHeader().setDefaultSectionSize(34)
+        self.verticalHeader().setDefaultSectionSize(40)
+        self.setIconSize(QSize(8, 8))
         self.setShowGrid(False)
         self.setWordWrap(False)
         self.setTabKeyNavigation(False)
@@ -72,6 +69,7 @@ class RecordTable(QTableWidget):
                 item.setToolTip(text)
                 if color:
                     item.setForeground(QColor(color))
+                    item.setIcon(dot(color, 8))
                 self.setItem(row, column, item)
             if selected and records[row].id == selected.id:
                 self.selectRow(row)
@@ -108,11 +106,8 @@ def record_panel(
     footer.addStretch()
     footer.addWidget(QLabel("Double-click a row to edit it", objectName="secondary"))
 
-    panel = QFrame(objectName="panel")
-    layout = QVBoxLayout(panel)
-    layout.setContentsMargins(18, 14, 18, 14)
-    layout.setSpacing(10)
+    frame, layout = panel(spacing=12)
     layout.addLayout(header)
     layout.addWidget(table)
     layout.addLayout(footer)
-    return panel
+    return frame

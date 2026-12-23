@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QLabel,
     QMessageBox,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -25,18 +24,20 @@ from taskhub.core.team import (
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui.formatting import describe_overlaps, format_date, format_period, format_times
 from taskhub.ui.members_dialog import MembersDialog
-from taskhub.ui.record_table import ATTENTION, DONE, REFUSED, RecordTable, record_panel
+from taskhub.ui.record_table import RecordTable, record_panel
 from taskhub.ui.team_dialogs import CorrectionDialog, PtoDialog
+from taskhub.ui.theme import APRICOT, CORAL, MINT
+from taskhub.ui.widgets import button
 
 _DECISION_COLORS = {
-    Decision.PENDING: ATTENTION,
-    Decision.APPROVED: DONE,
-    Decision.DECLINED: REFUSED,
+    Decision.PENDING: APRICOT,
+    Decision.APPROVED: MINT,
+    Decision.DECLINED: CORAL,
 }
 _RESULT_COLORS = {
-    CorrectionResult.TO_VALIDATE: ATTENTION,
-    CorrectionResult.VALIDATED: DONE,
-    CorrectionResult.REJECTED: REFUSED,
+    CorrectionResult.TO_VALIDATE: APRICOT,
+    CorrectionResult.VALIDATED: MINT,
+    CorrectionResult.REJECTED: CORAL,
 }
 
 
@@ -59,15 +60,15 @@ class TeamPage(QWidget):
         self.pto_summary = QLabel(objectName="secondary")
         self.show_all_pto = QCheckBox("Show past and declined")
         self.show_all_pto.toggled.connect(self._show_records)
-        self.add_pto_button = QPushButton("Add PTO request")
+        self.add_pto_button = button("Add PTO request", "plus")
         self.add_pto_button.clicked.connect(self.add_pto)
-        self.approve_button = QPushButton("Approve")
+        self.approve_button = button("Approve", "check")
         self.approve_button.clicked.connect(self._approve)
-        self.decline_button = QPushButton("Decline")
+        self.decline_button = button("Decline", "x")
         self.decline_button.clicked.connect(lambda: self._decide(Decision.DECLINED))
-        self.plot_button = QPushButton("Mark as plotted")
+        self.plot_button = button("Mark as plotted", "calendar")
         self.plot_button.clicked.connect(self._mark_plotted)
-        members_button = QPushButton("RTs…")
+        members_button = button("RTs…", "users")
         members_button.clicked.connect(self.manage_members)
         pto_panel = record_panel(
             "PTO requests",
@@ -86,11 +87,11 @@ class TeamPage(QWidget):
         self.correction_summary = QLabel(objectName="secondary")
         self.show_all_corrections = QCheckBox("Show completed")
         self.show_all_corrections.toggled.connect(self._show_records)
-        self.add_correction_button = QPushButton("Add time correction")
+        self.add_correction_button = button("Add time correction", "plus")
         self.add_correction_button.clicked.connect(self.add_correction)
-        self.validate_button = QPushButton("Validate")
+        self.validate_button = button("Validate", "check")
         self.validate_button.clicked.connect(lambda: self._resolve(CorrectionResult.VALIDATED))
-        self.reject_button = QPushButton("Reject")
+        self.reject_button = button("Reject", "x")
         self.reject_button.clicked.connect(lambda: self._resolve(CorrectionResult.REJECTED))
         correction_panel = record_panel(
             "Time corrections",
@@ -101,8 +102,8 @@ class TeamPage(QWidget):
         )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 24)
-        layout.setSpacing(16)
+        layout.setContentsMargins(24, 4, 24, 24)
+        layout.setSpacing(14)
         layout.addWidget(pto_panel, stretch=1)
         layout.addWidget(correction_panel, stretch=1)
 
@@ -138,7 +139,7 @@ class TeamPage(QWidget):
     def _pto_cells(self, request: PtoRequest) -> list[tuple[str, str | None]]:
         plotted = ("", None)
         if request.decision == Decision.APPROVED:
-            plotted = ("Yes", DONE) if request.plotted else ("Not yet", ATTENTION)
+            plotted = ("Yes", MINT) if request.plotted else ("Not yet", APRICOT)
         return [
             (request.member.name, None),
             (format_period(request.first_day, request.last_day, self._today), None),

@@ -1,4 +1,4 @@
-"""Entry point: starts RT Task Hub."""
+"""Entry point: starts RTEM Task Hub."""
 
 import sys
 

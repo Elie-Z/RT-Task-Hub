@@ -6,7 +6,6 @@ from PySide6.QtCore import QTime
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QTimeEdit,
     QWidget,
@@ -21,6 +20,7 @@ from taskhub.core.team import (
     TimeCorrection,
 )
 from taskhub.ui.formatting import describe_overlaps
+from taskhub.ui.forms import optional
 from taskhub.ui.record_dialog import RecordDialog, date_edit, enum_choice, notes_edit
 
 
@@ -33,7 +33,7 @@ class PtoDialog(RecordDialog):
         today: date,
         request: PtoRequest | None = None,
     ) -> None:
-        super().__init__(parent, "PTO request", is_new=request is None)
+        super().__init__(parent, "PTO request", "calendar", is_new=request is None)
         self._id = request.id if request else None
         self._all_requests = all_requests
         self._today = today
@@ -53,14 +53,11 @@ class PtoDialog(RecordDialog):
             self.plotted.setChecked(request.plotted)
             self.notes.setPlainText(request.notes or "")
 
-        self.form.addRow("&RT", self.member)
-        self.form.addRow("&Type", self.type)
-        self.form.addRow("&First day", self.first_day)
-        self.form.addRow("&Last day", self.last_day)
-        self.form.addRow("&Decision", self.decision)
-        self.form.addRow("", self.plotted)
-        self.form.addRow("", self.help)
-        self.form.addRow("&Notes", self.notes)
+        self.form.add_row(("&RT", self.member), ("&Type", self.type))
+        self.form.add_row(("&First day", self.first_day), ("&Last day", self.last_day))
+        self.form.add_row(("", self.help))
+        self.form.add_row(("&Decision", self.decision), ("", self.plotted))
+        self.form.add_row(("&Notes", self.notes))
 
         self.first_day.dateChanged.connect(self._on_first_day_change)
         self.last_day.dateChanged.connect(self._on_dates_change)
@@ -99,6 +96,7 @@ class PtoDialog(RecordDialog):
             self.help.setText(describe_overlaps(request, self._all_requests, self._today))
         else:
             self.help.setText("The last day must not be before the first day.")
+        self.help.setVisible(bool(self.help.text()))
 
 
 class CorrectionDialog(RecordDialog):
@@ -109,7 +107,7 @@ class CorrectionDialog(RecordDialog):
         today: date,
         correction: TimeCorrection | None = None,
     ) -> None:
-        super().__init__(parent, "time correction", is_new=correction is None)
+        super().__init__(parent, "time correction", "clock", is_new=correction is None)
         self._id = correction.id if correction else None
 
         self.member = _member_choice(members, correction.member if correction else None)
@@ -134,27 +132,19 @@ class CorrectionDialog(RecordDialog):
             field.setEnabled(box.isChecked())
             box.toggled.connect(field.setEnabled)
 
-        recorded = QHBoxLayout()
-        recorded.addWidget(self.has_recorded_start)
-        recorded.addWidget(self.recorded_start, stretch=1)
-        recorded.addSpacing(12)
-        recorded.addWidget(self.has_recorded_end)
-        recorded.addWidget(self.recorded_end, stretch=1)
-        requested = QHBoxLayout()
-        requested.setSpacing(8)
-        requested.addWidget(QLabel("In"))
-        requested.addWidget(self.requested_start, stretch=1)
-        requested.addSpacing(12)
-        requested.addWidget(QLabel("Out"))
-        requested.addWidget(self.requested_end, stretch=1)
-
-        self.form.addRow("&RT", self.member)
-        self.form.addRow("&Day", self.day)
-        self.form.addRow("Recorded", recorded)
-        self.form.addRow("", QLabel("Untick In or Out if it was not recorded.", objectName="secondary"))
-        self.form.addRow("Requested", requested)
-        self.form.addRow("Res&ult", self.result)
-        self.form.addRow("R&eason", self.reason)
+        self.form.add_row(("&RT", self.member), ("&Day", self.day))
+        self.form.add_row(
+            ("Recorded", optional(self.has_recorded_start, self.recorded_start)),
+            ("", optional(self.has_recorded_end, self.recorded_end)),
+        )
+        self.form.add_row(
+            ("", QLabel("Untick In or Out if it was not recorded.", objectName="secondary"))
+        )
+        self.form.add_row(
+            ("Requested &in", self.requested_start), ("Requested &out", self.requested_end)
+        )
+        self.form.add_row(("Res&ult", self.result))
+        self.form.add_row(("R&eason", self.reason))
 
     def value(self) -> TimeCorrection:
         return TimeCorrection(

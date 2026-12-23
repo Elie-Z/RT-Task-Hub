@@ -10,20 +10,27 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
     QDialog,
-    QFormLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from taskhub.core.models import Completion, Priority, Repeat, Status, Task
 from taskhub.ui.formatting import REPEAT_LABELS, format_completion
+from taskhub.ui.forms import (
+    FormLayout,
+    button_row,
+    delete_button,
+    dialog_layout,
+    optional,
+    with_calendar,
+)
+from taskhub.ui.icons import dot
+from taskhub.ui.theme import PRIORITY_COLORS, STATUS_COLORS
 
 
 class TaskDialog(QDialog):
@@ -43,16 +50,15 @@ class TaskDialog(QDialog):
         super().__init__(parent)
         self.delete_confirmed = False
         self.setWindowTitle("Edit task" if task else "New task")
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(540)
 
         self.title = QLineEdit()
         self.category = QComboBox()
         self.category.addItems(categories)
-        self.priority = _choices({priority: priority.value for priority in Priority})
-        self.status = _choices({status: status.value for status in Status})
+        self.priority = _choices({p: p.value for p in Priority}, PRIORITY_COLORS)
+        self.status = _choices({s: s.value for s in Status}, STATUS_COLORS)
         self.has_due_date = QCheckBox("Set a due date")
-        self.due_date = QDateEdit(QDate.currentDate())
-        self.due_date.setCalendarPopup(True)
+        self.due_date = with_calendar(QDateEdit(QDate.currentDate()))
         self.due_date.setDisplayFormat("d MMM yyyy")
         self.repeat = _choices(REPEAT_LABELS)
         self.repeat_help = QLabel(objectName="secondary")
@@ -70,44 +76,30 @@ class TaskDialog(QDialog):
         cancel_button.setAutoDefault(False)
         cancel_button.clicked.connect(self.reject)
 
-        due_row = QHBoxLayout()
-        due_row.addWidget(self.has_due_date)
-        due_row.addWidget(self.due_date, stretch=1)
-
-        form = QFormLayout()
-        form.setVerticalSpacing(12)
-        form.setHorizontalSpacing(16)
-        form.addRow("&Title", self.title)
-        form.addRow("&Category", self.category)
-        form.addRow("&Priority", self.priority)
-        form.addRow("&Status", self.status)
-        form.addRow("Due date", due_row)
-        form.addRow("&Repeat", self.repeat)
-        form.addRow("", self.repeat_help)
-        form.addRow("&Notes", self.notes)
+        form = FormLayout()
+        form.add_row(("&Title", self.title))
+        form.add_row(("&Category", self.category), ("&Priority", self.priority))
+        form.add_row(("&Status", self.status), ("&Repeat", self.repeat))
+        form.add_row(("Due date", optional(self.has_due_date, self.due_date)))
+        form.add_row(("", self.repeat_help))
+        form.add_row(("&Notes", self.notes))
 
         self.history = QListWidget()
         self.history.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.history.setFixedHeight(96)
         self.history.addItems([format_completion(c, date.today()) for c in completions])
         if completions:
-            form.addRow(f"Completed\n({len(completions)})", self.history)
+            form.add_row((f"Completed ({len(completions)})", self.history))
 
-        buttons = QHBoxLayout()
+        left = ()
         if task:
-            delete_button = QPushButton("Delete task…", objectName="danger")
-            delete_button.setAutoDefault(False)
-            delete_button.clicked.connect(self._confirm_delete)
-            buttons.addWidget(delete_button)
-        buttons.addStretch()
-        buttons.addWidget(cancel_button)
-        buttons.addWidget(self.save_button)
+            left = (delete_button("Delete task…"),)
+            left[0].clicked.connect(self._confirm_delete)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 20)
-        layout.setSpacing(18)
+        subtitle = "" if task else "Give it a title. Everything else can be changed later."
+        layout = dialog_layout(self, "columns", subtitle)
         layout.addLayout(form)
-        layout.addLayout(buttons)
+        layout.addLayout(button_row(left, (cancel_button, self.save_button)))
 
         self.priority.setCurrentText(Priority.MEDIUM.value)
         if task:
@@ -156,6 +148,7 @@ class TaskDialog(QDialog):
                 "you completed it."
             )
         self.repeat_help.setText(help_text)
+        self.repeat_help.setVisible(bool(help_text))
 
     def _confirm_delete(self) -> None:
         answer = QMessageBox.question(
@@ -170,8 +163,10 @@ class TaskDialog(QDialog):
             self.reject()
 
 
-def _choices(labels: dict) -> QComboBox:
+def _choices(labels: dict, colors: dict | None = None) -> QComboBox:
     combo = QComboBox()
     for value, label in labels.items():
         combo.addItem(label, value)
+        if colors:
+            combo.setItemIcon(combo.count() - 1, dot(colors[value]))
     return combo

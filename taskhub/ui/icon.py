@@ -1,11 +1,16 @@
-"""The application's icon, drawn in code so there is no image file to package."""
+"""The application's icon: a check mark inside an orbit. Drawn in code, at any size."""
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+
+from taskhub.ui.theme import CREAM, NAVY, YELLOW
 
 
 def create_icon() -> QIcon:
-    return QIcon(draw_icon(64))
+    icon = QIcon()
+    for size in (16, 24, 32, 48, 64, 128):
+        icon.addPixmap(draw_icon(size))
+    return icon
 
 
 def draw_icon(size: int) -> QPixmap:
@@ -14,14 +19,33 @@ def draw_icon(size: int) -> QPixmap:
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.scale(size / 64, size / 64)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#0F766E"))
-    painter.drawRoundedRect(4, 4, 56, 56, 14, 14)
-    check_mark = QPen(QColor("#FFFFFF"), 7)
-    check_mark.setCapStyle(Qt.PenCapStyle.RoundCap)
-    check_mark.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    painter.setPen(check_mark)
+    small = size < 32  # fewer, thicker details, so it is still readable
+
+    painter.setPen(QPen(QColor("#2B4557"), 1.5))
+    painter.setBrush(QColor(NAVY))
+    painter.drawRoundedRect(QRectF(1, 1, 62, 62), 15, 15)
+
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawPolyline([QPointF(19, 33), QPointF(28, 42), QPointF(45, 23)])
+    painter.setPen(_round_pen(YELLOW, 7 if small else 4.5))
+    ring = QRectF(11, 11, 42, 42)
+    if small:
+        painter.drawEllipse(ring)
+    else:
+        # The orbit is open at the top right, where the satellite is.
+        painter.drawArc(ring, 72 * 16, 306 * 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(YELLOW))
+        painter.drawEllipse(QPointF(46.8, 17.2), 4.6, 4.6)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    painter.setPen(_round_pen(CREAM, 7 if small else 5.5))
+    painter.drawPolyline([QPointF(23.5, 33), QPointF(30, 39.5), QPointF(41, 26.5)])
     painter.end()
     return pixmap
+
+
+def _round_pen(color: str, width: float) -> QPen:
+    pen = QPen(QColor(color), width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    return pen
