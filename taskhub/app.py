@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from taskhub import APP_NAME, __version__, single_instance
@@ -20,6 +21,8 @@ from taskhub.database.connection import open_database
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.database.link_repository import LinkRepository
 from taskhub.database.migrations import DatabaseVersionError
+from taskhub.database.notices import clear_notice, read_notice
+from taskhub.database.session_import import SessionImport
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.sync.calendar_feed import parse_events
@@ -74,7 +77,15 @@ def run() -> int:
         window = _create_window(connection)
         window.show()
         window.start_background_work()
+        # Once app.exec() runs. Before that, closing the window would not end the program.
+        QTimer.singleShot(0, lambda: _show_notice(window, connection))
         return app.exec()
+
+
+def _show_notice(window: MainWindow, connection: sqlite3.Connection) -> None:
+    if notice := read_notice(connection):
+        QMessageBox.information(window, APP_NAME, notice)
+        clear_notice(connection)
 
 
 def _create_application() -> QApplication:
@@ -95,6 +106,7 @@ def _create_window(connection: sqlite3.Connection) -> MainWindow:
         CoachingRepository(connection),
         EscalationRepository(connection),
         LinkRepository(connection),
+        SessionImport(connection),
     )
 
 

@@ -19,13 +19,15 @@ from PySide6.QtWidgets import (
 from taskhub import APP_NAME
 from taskhub.core.coaching import count_open_coaching
 from taskhub.core.events import CalendarEvent
-from taskhub.core.models import Status, TrackedWork
+from taskhub.core.models import Section, Status, TrackedWork
+from taskhub.core.outlook import new_event_link
 from taskhub.core.team import Decision
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
 from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.database.link_repository import LinkRepository
+from taskhub.database.session_import import SessionImport
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui.board import Board
@@ -40,6 +42,7 @@ from taskhub.ui.formatting import describe_sync, event_time_on, format_date
 from taskhub.ui.icons import icon
 from taskhub.ui.links_page import LinksPage
 from taskhub.ui.motion import change_page
+from taskhub.ui.outlook_dialog import open_outlook
 from taskhub.ui.reminders import ReminderBar
 from taskhub.ui.sidebar import Sidebar
 from taskhub.ui.task_dialog import TaskDialog
@@ -48,6 +51,7 @@ from taskhub.ui.theme import CREAM, INK, NAVY
 from taskhub.ui.widgets import button
 
 _DAY_CHECK_INTERVAL_MS = 60_000
+_RETRY_INTERVAL_MS = 1000
 _COMPACT_BELOW = 1040  # the window width at which the sidebar shrinks to icons
 
 
@@ -63,6 +67,7 @@ class MainWindow(QMainWindow):
         coaching: CoachingRepository,
         escalations: EscalationRepository,
         links: LinkRepository,
+        session_import: SessionImport,
     ) -> None:
         super().__init__()
         self._tasks = tasks
@@ -71,12 +76,18 @@ class MainWindow(QMainWindow):
         self._team = team
         self._coaching = coaching
         self._escalations = escalations
+        self._session_import = session_import
         self._today = date.today()
         self.setWindowTitle(APP_NAME)
         self.resize(1220, 800)
 
         self.calendar_sync = CalendarSync(calendars, self)
         self.calendar_sync.updated.connect(self.refresh_week)
+        self.calendar_sync.synced.connect(self._remember_synced)
+        self._synced: set[int] = set()  # calendars whose events are yet to be imported
+        self._import_timer = QTimer(self)
+        self._import_timer.setSingleShot(True)
+        self._import_timer.timeout.connect(self._import_sessions)
         self.reminders = ReminderBar(calendars, self)
 
         self.dashboard = Dashboard(self._today)
@@ -90,13 +101,14 @@ class MainWindow(QMainWindow):
         week.event_requested.connect(self.open_event)
         week.task_requested.connect(self.edit_task)
         week.calendars_requested.connect(self.manage_calendars)
+        week.sync_requested.connect(self.calendar_sync.sync_all)
         self.board = Board()
         self.board.open_requested.connect(self.edit_task)
         self.board.move_requested.connect(self.move_task)
         self.team_page = TeamPage(team, self._today)
         self.team_page.changed.connect(self.refresh)
         week.pto_requested.connect(self.team_page.open_pto)
-        self.coaching_page = CoachingPage(coaching, team, self._today)
+        self.coaching_page = CoachingPage(coaching, team, session_import, self._today)
         self.coaching_page.changed.connect(self.refresh)
         week.coaching_requested.connect(self.coaching_page.open)
         self.escalations_page = EscalationsPage(escalations, self._today)
@@ -231,8 +243,22 @@ class MainWindow(QMainWindow):
             "\n".join(
                 f"{calendar.name}: {describe_sync(calendar, self._today)}"
                 for calendar in self._calendars.list_calendars()
-            )
+            ),
+            self.calendar_sync.is_syncing,
         )
+
+    def _remember_synced(self, calendar_id: int) -> None:
+        self._synced.add(calendar_id)
+        self._import_timer.start(0)
+
+    def _import_sessions(self) -> None:
+        if self._is_busy():
+            self._import_timer.start(_RETRY_INTERVAL_MS)
+            return
+        for calendar_id in self._synced:
+            self._session_import.run(calendar_id, self._today)
+        self._synced.clear()
+        self.refresh()
 
     def search(self) -> None:
         """Go to the search box of the links page if it is open, or else the board's."""
@@ -245,10 +271,13 @@ class MainWindow(QMainWindow):
         self.board.filters.search.selectAll()
 
     def create_task(self) -> None:
-        dialog = TaskDialog(self, self._categories.list_names())
+        sections = self._categories.sections()
+        dialog = TaskDialog(self, self._categories.list_names(), sections=sections)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._tasks.add(**dialog.values())
+            task = self._tasks.add(**dialog.values())
             self.refresh()
+            if dialog.details_requested:
+                self._open_details(task.id)
         dialog.deleteLater()
 
     def edit_task(self, task_id: int) -> None:
@@ -257,6 +286,8 @@ class MainWindow(QMainWindow):
             self._categories.list_names(),
             self._tasks.get(task_id),
             self._tasks.list_completions(task_id),
+            self._categories.sections(),
+            self._describe_details(task_id),
         )
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         if dialog.delete_confirmed:
@@ -265,7 +296,26 @@ class MainWindow(QMainWindow):
         elif accepted:
             self._tasks.update(task_id, **dialog.values())
             self.refresh()
+            if dialog.details_requested:
+                self._open_details(task_id)
         dialog.deleteLater()
+
+    def _open_details(self, task_id: int) -> None:
+        """Open the task in the form of the page its category belongs to."""
+        pages = {
+            Section.COACHING: self.coaching_page,
+            Section.ESCALATIONS: self.escalations_page,
+        }
+        pages[self._categories.sections()[self._tasks.get(task_id).category]].open_task(task_id)
+
+    def _describe_details(self, task_id: int) -> str:
+        """Name what is deleted together with a task, for the question before deleting."""
+        text = ""
+        if self._coaching.has_details(task_id):
+            text += ", with its coaching log and action plan"
+        if self._escalations.has_details(task_id):
+            text += ", with its escalation details"
+        return text
 
     def move_task(self, task_id: int, status: Status) -> None:
         self._tasks.set_status(task_id, status)
@@ -282,13 +332,16 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._calendars.add_event(dialog.value())
             self._after_event_change()
+            self._offer_to_outlook(dialog)
         dialog.deleteLater()
 
     def open_event(self, event: CalendarEvent) -> None:
         if not event.is_editable:
             self._show_external_event(event)
             return
-        dialog = EventDialog(self, event.start.date(), event)
+        dialog = EventDialog(
+            self, event.start.date(), event, self._calendars.is_in_calendar(event.id)
+        )
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         if dialog.delete_confirmed:
             self._calendars.delete_event(event.id)
@@ -296,7 +349,15 @@ class MainWindow(QMainWindow):
         elif accepted:
             self._calendars.update_event(event.id, dialog.value())
             self._after_event_change()
+            self._offer_to_outlook(dialog)
         dialog.deleteLater()
+
+    def _offer_to_outlook(self, dialog: EventDialog) -> None:
+        if dialog.outlook_requested:
+            event = dialog.value()
+            open_outlook(
+                self, new_event_link(event.title, event.start, event.end, event.all_day)
+            )
 
     def _after_event_change(self) -> None:
         self.refresh_week()
@@ -322,15 +383,20 @@ class MainWindow(QMainWindow):
         self.refresh_week()
         dialog.deleteLater()
 
-    def _check_for_new_day(self) -> None:
-        # Wait while a dialog or menu is open or a card may be being dragged,
-        # because refreshing would replace what the user is working with.
-        busy = (
+    @staticmethod
+    def _is_busy() -> bool:
+        """Whether a dialog or menu is open or a card may be being dragged.
+
+        Refreshing or changing tasks then would replace what the user is working with.
+        """
+        return bool(
             QApplication.activeModalWidget()
             or QApplication.activePopupWidget()
             or QApplication.mouseButtons() != Qt.MouseButton.NoButton
         )
-        if date.today() != self._today and not busy:
+
+    def _check_for_new_day(self) -> None:
+        if date.today() != self._today and not self._is_busy():
             self._start_day()
 
     def _start_day(self) -> None:

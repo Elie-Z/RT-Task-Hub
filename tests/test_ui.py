@@ -22,6 +22,7 @@ from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.connection import open_database
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.database.link_repository import LinkRepository
+from taskhub.database.session_import import SessionImport
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui import main_window as main_window_module
@@ -58,6 +59,7 @@ def create_window(connection):
         CoachingRepository(connection),
         EscalationRepository(connection),
         LinkRepository(connection),
+        SessionImport(connection),
     )
 
 

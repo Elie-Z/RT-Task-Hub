@@ -265,3 +265,47 @@ def test_upgrading_the_previous_version(db_path, monkeypatch):
         assert connection.execute("SELECT title FROM tasks WHERE id = 1").fetchone()[0] == "Mine"
         assert CalendarRepository(connection).list_events(MONDAY, MONDAY) == []
     assert len(list(db_path.parent.glob("taskhub-backup-v4-*.db"))) == 1
+
+
+def test_event_that_is_also_in_a_synced_calendar_is_listed_once(calendars):
+    own_id = calendars.add_event(replace(MEETING, notes="Mine"))
+    assert not calendars.is_in_calendar(own_id)
+    calendar_id = calendars.add_calendar("Work", "https://example.com/a.ics", 5)
+    same = replace(MEETING, uid="a", reminder_minutes=None)
+    other = replace(same, title="Other", uid="b")
+    calendars.save_synced_events(calendar_id, [same, other], at(4))
+    assert titles(calendars.list_events(MONDAY, MONDAY)) == ["Other", "Team sync"]
+    assert calendars.is_in_calendar(own_id)
+    due = calendars.take_due_reminders(at(4, 9, 56))
+    assert sorted(titles(due)) == ["Other", "Team sync"]
+
+    # It follows the calendar, and keeps what only this application knows.
+    moved = replace(same, title="Moved", start=at(4, 13), end=at(4, 14))
+    calendars.save_synced_events(calendar_id, [moved], at(4))
+    (event,) = calendars.list_events(MONDAY, MONDAY)
+    assert (event.id, event.title, event.start) == (own_id, "Moved", at(4, 13))
+    assert (event.notes, event.reminder_minutes) == ("Mine", 15)
+
+
+def test_different_times_here_and_in_the_calendar_are_both_shown(calendars):
+    own_id = calendars.add_event(MEETING)
+    calendar_id = calendars.add_calendar("Work", "https://example.com/a.ics", None)
+    same = replace(MEETING, uid="a")
+    calendars.save_synced_events(calendar_id, [same], at(4))
+    calendars.update_event(own_id, replace(MEETING, start=at(4, 9)))
+    for _ in range(2):
+        calendars.save_synced_events(calendar_id, [same], at(4))
+        assert [e.start for e in calendars.list_events(MONDAY, MONDAY)] == [at(4, 9), at(4, 10)]
+    calendars.save_synced_events(calendar_id, [replace(same, start=at(4, 9))], at(4))
+    assert len(calendars.list_events(MONDAY, MONDAY)) == 1
+
+
+def test_event_deleted_from_the_calendar_or_disconnected_stays_here(calendars):
+    calendars.add_event(MEETING)
+    calendar_id = calendars.add_calendar("Work", "https://example.com/a.ics", None)
+    calendars.save_synced_events(calendar_id, [replace(MEETING, uid="a")], at(4))
+    calendars.save_synced_events(calendar_id, [], at(4))
+    assert titles(calendars.list_events(MONDAY, MONDAY)) == ["Team sync"]
+    calendars.save_synced_events(calendar_id, [replace(MEETING, uid="a")], at(4))
+    calendars.delete_calendar(calendar_id)
+    assert titles(calendars.list_events(MONDAY, MONDAY)) == ["Team sync"]

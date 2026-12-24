@@ -2,6 +2,7 @@
 
 import sqlite3
 
+from taskhub.core.models import Section
 from taskhub.database.names import validated_name
 
 
@@ -12,6 +13,15 @@ class CategoryRepository:
     def list_names(self) -> list[str]:
         rows = self._connection.execute("SELECT name FROM categories ORDER BY sort_order, id")
         return [row["name"] for row in rows]
+
+    def sections(self) -> dict[str, Section]:
+        """Return which categories have a page of their own."""
+        rows = self._connection.execute("SELECT name, section FROM categories WHERE section <> ''")
+        return {row["name"]: Section(row["section"]) for row in rows}
+
+    def name_for(self, section: Section) -> str:
+        """Return the category shown on a page. It exists even if it was renamed."""
+        return next(name for name, each in self.sections().items() if each == section)
 
     def add(self, name: str) -> str:
         """Store a new category at the end of the list and return its name."""

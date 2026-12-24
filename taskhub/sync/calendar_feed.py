@@ -63,14 +63,19 @@ def parse_events(content: bytes, today: date) -> list[CalendarEvent]:
         )
     except Exception as error:  # the parsers raise many types on malformed data
         raise FeedError("The link does not lead to a calendar in iCal format.") from error
+    repeating = {
+        str(event.get("UID", ""))
+        for event in calendar.walk("VEVENT")
+        if any(name in event for name in ("RRULE", "RDATE", "RECURRENCE-ID"))
+    }
     return [
-        _to_event(occurrence)
+        _to_event(occurrence, str(occurrence.get("UID", "")) in repeating)
         for occurrence in occurrences
         if str(occurrence.get("STATUS", "")).upper() != "CANCELLED"
     ]
 
 
-def _to_event(occurrence: icalendar.Event) -> CalendarEvent:
+def _to_event(occurrence: icalendar.Event, is_repeating: bool) -> CalendarEvent:
     start = _to_local(occurrence.start)
     return CalendarEvent(
         title=str(occurrence.get("SUMMARY", "")).strip() or "(No title)",
@@ -79,7 +84,14 @@ def _to_event(occurrence: icalendar.Event) -> CalendarEvent:
         all_day=not isinstance(occurrence.start, datetime),
         location=str(occurrence.get("LOCATION", "")).strip() or None,
         uid=str(occurrence.get("UID", "")),
+        occurrence=_original_date(occurrence) if is_repeating else "",
     )
+
+
+def _original_date(occurrence: icalendar.Event) -> str:
+    """The date a series has for this occurrence, which stays the same if it is moved."""
+    original = occurrence.get("RECURRENCE-ID")
+    return _to_local(original.dt if original else occurrence.start).date().isoformat()
 
 
 def _to_local(moment: date | datetime) -> datetime:

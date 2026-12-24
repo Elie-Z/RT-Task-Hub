@@ -15,7 +15,7 @@ Python is not needed.
 | File | Who it is for |
 |---|---|
 | `RTEM-Task-Hub-Setup-<version>.exe` | **Most people.** Installs the application with a Start menu shortcut. |
-| `RT-Task-Hub-<version>-portable.zip` | Anyone who cannot or does not want to install. |
+| `RT-Task-Hub-<version>-portable.zip` | Nobody directly: installed copies update themselves from it. |
 | `SHA256SUMS.txt` | Checksums, to verify a download. |
 
 It requires 64-bit Windows 10 or 11.
@@ -31,15 +31,11 @@ that existing installations keep updating and keep their data.
    then **Run anyway**.
 3. Start **RTEM Task Hub** from the Start menu.
 
-For the portable version, extract the whole ZIP to a folder you can write to, such as
-Documents, and open `RTEM Task Hub.exe`. It stores its data in the same place as the
-installed version, not in the extracted folder.
-
 To verify a download, compare the result of this PowerShell command with
 `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\RTEM-Task-Hub-Setup-1.2.0.exe -Algorithm SHA256
+Get-FileHash .\RTEM-Task-Hub-Setup-1.3.0.exe -Algorithm SHA256
 ```
 
 ## What it does
@@ -52,7 +48,14 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.2.0.exe -Algorithm SHA256
   must be running (minimized is fine). A reminder missed while it was closed is
   shown at the next start if the event is not over.
 - **Calendar sync:** shows Google, Outlook, iCloud and other calendars through their
-  private iCal link. It is one-way: changes made here are not sent back.
+  private iCal link, every 15 minutes or with the Refresh button. It is one-way: changes
+  made here are not sent back.
+- **Coaching from a calendar:** a connected calendar can create coaching cards, either from
+  every event or from those whose title starts with "Coaching". The cards follow later
+  changes. If you changed a card too, or an event disappears, the application asks. It is
+  off until you choose it under Calendars.
+- **Add to Outlook:** opens Outlook on the web with a coaching session or calendar event
+  filled in, for you to save. When it comes back through the calendar link, it is shown once.
 - **Board:** To Do, In Progress and Completed columns with drag and drop, search,
   and filters by category and priority. It starts with a list of typical tasks.
 - **Repeating tasks and history:** a completed task can return every day, weekday,
@@ -61,7 +64,10 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.2.0.exe -Algorithm SHA256
   corrections (validate or reject).
 - **Coaching:** check-ins and coaching sessions with each RT, with discussion notes
   before, a log after, and an action plan with due dates.
-- **Escalations:** client, issue, next step, due date and status.
+- **Escalations:** client, issue, next step, due date, priority and status.
+- **One entry for both:** every task in the Coaching or Escalations category is also on
+  that page, and everything added there is a card on the board. Both show the same record,
+  so a change in one place is a change in the other.
 - **Important Links:** a library of web addresses of work documents in four categories,
   with search. It stores only the address and opens it in the default browser; it never
   visits or downloads the document.
@@ -81,8 +87,9 @@ The names in these pictures are invented.
 
 ## Status and roadmap
 
-Version 1.0 was the first stable release, 1.1 brought the current design, and 1.2 added
-coaching, important links and a livelier interface. Everything listed above is available.
+Version 1.0 was the first stable release, 1.1 brought the current design, 1.2 added
+coaching, important links and a livelier interface, and 1.3 joined coaching and
+escalations with the board and with Outlook. Everything listed above is available.
 
 **Planned, not available yet:**
 
@@ -142,7 +149,8 @@ copy the backup into the folder as `taskhub.db`.
 notes, private calendar links and the addresses of internal documents. Protect the
 Windows account and any backups. The application uses the internet only to check for
 updates on GitHub and to read the calendars you connect; it sends no data about you or
-your tasks.
+your tasks. The exception is **Add to Outlook**, which passes the title and time of the
+session or event you chose to Outlook on the web, never its notes.
 
 ## Development
 
@@ -204,11 +212,11 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
    ```
 
 3. Try the files in `dist\release`.
-4. Publish all three on GitHub under the tag `v<version>`. Users receive the update
+4. Publish all three files, including the ZIP that updates need, on GitHub under the tag `v<version>`. Users receive the update
    the next time they open the application, so publish only what has been tested:
 
    ```powershell
-   gh release create v1.2.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.2.0" --notes "What is new"
+   gh release create v1.3.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.3.0" --notes "What is new"
    ```
 
 Keep the `--self-check` option, the file names and the ZIP layout as they are:

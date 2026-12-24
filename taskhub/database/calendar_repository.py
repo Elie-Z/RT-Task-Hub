@@ -5,21 +5,35 @@ from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 
 from taskhub.core.events import REMINDER_GRACE, CalendarEvent, ExternalCalendar
+from taskhub.core.session_import import ImportMode
 from taskhub.database.transaction import transaction
 
 # Reminders shown longer ago than this can no longer come up again.
 _KEEP_SHOWN_REMINDERS = timedelta(days=60)
 
-_SELECT_EVENTS = """
+# An event of the user that is also in a synced calendar, usually because it was added to
+# Outlook from here. Nothing else tells them apart, since Outlook gives it an identifier
+# only when it is saved there.
+_SAME_EVENT = """
+    events.title = external_events.title AND events.starts_at = external_events.starts_at
+    AND events.ends_at = external_events.ends_at AND events.all_day = external_events.all_day
+"""
+
+# An event that is in both is listed once, as the user's own, which can be edited.
+_SELECT_EVENTS = f"""
     SELECT * FROM (
         SELECT id, title, starts_at, ends_at, all_day, notes, NULL AS location,
-               reminder_minutes, NULL AS calendar, NULL AS uid
+               reminder_minutes, NULL AS calendar, NULL AS uid, NULL AS task_id
         FROM events
         UNION ALL
         SELECT NULL, external_events.title, starts_at, ends_at, all_day, NULL, location,
-               calendars.reminder_minutes, calendars.name, calendars.id || '|' || uid
+               calendars.reminder_minutes, calendars.name,
+               calendars.id || '|' || external_events.uid, event_links.task_id
         FROM external_events
         JOIN calendars ON calendars.id = external_events.calendar_id
+        LEFT JOIN event_links ON event_links.uid = external_events.uid
+            AND event_links.occurrence = external_events.occurrence
+        WHERE NOT EXISTS (SELECT 1 FROM events WHERE {_SAME_EVENT})
     )
 """
 
@@ -71,6 +85,14 @@ class CalendarRepository:
     def delete_event(self, event_id: int) -> None:
         self._connection.execute("DELETE FROM events WHERE id = ?", (event_id,))
 
+    def is_in_calendar(self, event_id: int) -> bool:
+        """Whether an event of the user is also in a synced calendar."""
+        row = self._connection.execute(
+            f"SELECT 1 FROM events JOIN external_events ON {_SAME_EVENT} WHERE events.id = ?",
+            (event_id,),
+        ).fetchone()
+        return row is not None
+
     # Outside calendars
 
     def list_calendars(self) -> list[ExternalCalendar]:
@@ -87,6 +109,7 @@ class CalendarRepository:
                     else None
                 ),
                 last_error=row["last_error"],
+                imports=ImportMode(row["imports"]),
             )
             for row in rows
         ]
@@ -98,6 +121,13 @@ class CalendarRepository:
         )
         return cursor.lastrowid
 
+    def set_imports(self, calendar_id: int, mode: ImportMode, today: date) -> None:
+        """Choose which events become coaching sessions, starting with those of today."""
+        self._connection.execute(
+            "UPDATE calendars SET imports = ?, imports_from = ? WHERE id = ?",
+            (mode, today.isoformat(), calendar_id),
+        )
+
     def delete_calendar(self, calendar_id: int) -> None:
         """Disconnect a calendar and remove its events from this application."""
         self._connection.execute("DELETE FROM calendars WHERE id = ?", (calendar_id,))
@@ -105,7 +135,11 @@ class CalendarRepository:
     def save_synced_events(
         self, calendar_id: int, events: Iterable[CalendarEvent], synced_at: datetime
     ) -> None:
-        """Replace a calendar's events with a freshly downloaded set."""
+        """Replace a calendar's events with a freshly downloaded set.
+
+        If one of them was the same as an event of the user, that event follows its changes.
+        """
+        events = list(events)
         with transaction(self._connection):
             cursor = self._connection.execute(
                 "UPDATE calendars SET last_synced_at = ?, last_error = NULL WHERE id = ?",
@@ -113,19 +147,21 @@ class CalendarRepository:
             )
             if cursor.rowcount == 0:
                 return  # the calendar was removed while it was being downloaded
+            self._update_own_events(calendar_id, events)
             self._connection.execute(
                 "DELETE FROM external_events WHERE calendar_id = ?", (calendar_id,)
             )
             self._connection.executemany(
                 """
                 INSERT INTO external_events
-                    (calendar_id, uid, title, starts_at, ends_at, all_day, location)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (calendar_id, uid, occurrence, title, starts_at, ends_at, all_day, location)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
                         calendar_id,
                         event.uid,
+                        event.occurrence,
                         event.title,
                         _to_text(event.start),
                         _to_text(event.end),
@@ -135,6 +171,26 @@ class CalendarRepository:
                     for event in events
                 ],
             )
+
+    def _update_own_events(self, calendar_id: int, events: list[CalendarEvent]) -> None:
+        own = self._connection.execute(
+            f"""
+            SELECT events.id, uid, occurrence
+            FROM events JOIN external_events ON {_SAME_EVENT}
+            WHERE calendar_id = ? AND uid <> ''
+            """,
+            (calendar_id,),
+        ).fetchall()
+        latest = {(event.uid, event.occurrence): event for event in events}
+        for row in own:
+            if event := latest.get((row["uid"], row["occurrence"])):
+                self._connection.execute(
+                    """
+                    UPDATE events SET title = ?, starts_at = ?, ends_at = ?, all_day = ?
+                    WHERE id = ?
+                    """,
+                    (*_event_values(event)[:4], row["id"]),
+                )
 
     def save_sync_error(self, calendar_id: int, message: str) -> None:
         """Note that a sync failed. The events from the last good sync are kept."""
@@ -206,4 +262,5 @@ def _to_event(row: sqlite3.Row) -> CalendarEvent:
         id=row["id"],
         calendar=row["calendar"],
         uid=row["uid"],
+        task_id=row["task_id"],
     )

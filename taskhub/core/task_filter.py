@@ -18,8 +18,8 @@ class TaskFilter:
         return bool(self.text.strip() or self.category or self.priority)
 
     def matches(self, task: Task) -> bool:
-        """Every search word must appear in the title or notes, in any order."""
-        searchable = f"{task.title}\n{task.notes or ''}".casefold()
+        """Every search word must appear in the title, client or notes, in any order."""
+        searchable = f"{task.full_title}\n{task.notes or ''}".casefold()
         return (
             all(word in searchable for word in self.text.casefold().split())
             and self.category in (None, task.category)

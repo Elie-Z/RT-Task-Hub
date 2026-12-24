@@ -71,7 +71,7 @@ class RecordTable(QTableWidget):
                     item.setForeground(QColor(color))
                     item.setIcon(dot(color, 8))
                 self.setItem(row, column, item)
-            if selected and records[row].id == selected.id:
+            if selected and _key(records[row]) == _key(selected):
                 self.selectRow(row)
 
     def keyPressEvent(self, event) -> None:
@@ -84,6 +84,10 @@ class RecordTable(QTableWidget):
         record = self.selected_record()
         if record is not None:
             self.open_requested.emit(record)
+
+
+def _key(record: Any) -> Any:
+    return getattr(record, "key", None) or record.id
 
 
 def record_panel(

@@ -1,7 +1,7 @@
 <#
   Builds the files for a GitHub release in dist\release:
     RTEM-Task-Hub-Setup-<version>.exe    installer
-    RT-Task-Hub-<version>-portable.zip   portable version, also used for updates
+    RT-Task-Hub-<version>-portable.zip   what installed copies update themselves from
     SHA256SUMS.txt                       checksums, which the launcher verifies
 
   The product was first called RT Task Hub. The ZIP and the folder in it keep that name,

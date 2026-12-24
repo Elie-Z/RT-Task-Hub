@@ -2,15 +2,27 @@
 
 import sqlite3
 from datetime import UTC, date, datetime
+from typing import Any
 
 from taskhub.core.models import Completion, Priority, Repeat, Status, Task, TrackedWork
 from taskhub.core.recurrence import current_occurrence, next_occurrence
+from taskhub.core.session_import import MISSES_UNTIL_MISSING
 from taskhub.database.transaction import transaction
 
-_SELECT_TASKS = """
-    SELECT tasks.*, categories.name AS category
+_SELECT_TASKS = f"""
+    SELECT tasks.*, categories.name AS category, escalation_details.client,
+           coalesce(escalation_details.waiting, 0) AS waiting,
+           EXISTS (
+               SELECT 1 FROM event_links
+               WHERE event_links.task_id = tasks.id AND (
+                   new_title IS NOT NULL OR new_day IS NOT NULL
+                   OR (misses >= {MISSES_UNTIL_MISSING} AND NOT kept AND day >= date('now', 'localtime'))
+               )
+           ) AS calendar_changed
     FROM tasks
     JOIN categories ON categories.id = tasks.category_id
+    LEFT JOIN escalation_details
+        ON escalation_details.task_id = tasks.id AND categories.section = 'escalations'
 """
 
 
@@ -134,6 +146,11 @@ class TaskRepository:
                     task_id,
                 ),
             )
+            if status != current.status:
+                # Moving the card means that the wait is over.
+                self._connection.execute(
+                    "UPDATE escalation_details SET waiting = 0 WHERE task_id = ?", (task_id,)
+                )
             if status == Status.COMPLETED and current.status != Status.COMPLETED:
                 self._record_completion(task_id, now, due_date)
             elif status != Status.COMPLETED and current.status == Status.COMPLETED:
@@ -142,19 +159,15 @@ class TaskRepository:
     def set_status(self, task_id: int, status: Status, today: date | None = None) -> None:
         """Move a task to another status, leaving everything else as it is."""
         task = self.get(task_id)
-        if task is None or task.status == status:
-            return
-        self.update(
-            task_id,
-            title=task.title,
-            category=task.category,
-            priority=task.priority,
-            status=status,
-            due_date=task.due_date,
-            notes=task.notes,
-            repeat=task.repeat,
-            today=today,
-        )
+        if task and task.status != status:
+            self.change(task_id, status=status, today=today)
+
+    def change(self, task_id: int, *, today: date | None = None, **details: Any) -> None:
+        """Replace only the given details. Does nothing if the task no longer exists."""
+        if task := self.get(task_id):
+            fields = ("title", "category", "priority", "status", "due_date", "notes", "repeat")
+            current = {name: getattr(task, name) for name in fields}
+            self.update(task_id, **(current | details), today=today)
 
     def list_completions(self, task_id: int) -> list[Completion]:
         """Return when the task was completed, most recent first."""
@@ -180,8 +193,16 @@ class TaskRepository:
         )
 
     def delete(self, task_id: int) -> None:
-        """Delete a task together with its completion history."""
-        self._connection.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        """Delete a task together with its completion history and details.
+
+        Coaching sessions held on earlier dates of a repeating task are kept.
+        """
+        with transaction(self._connection):
+            self._connection.execute(
+                "UPDATE coaching_sessions SET task_id = NULL WHERE task_id = ? AND day IS NOT NULL",
+                (task_id,),
+            )
+            self._connection.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
     def reopen_repeating_tasks(self, today: date | None = None) -> int:
         """Return completed repeating tasks to To Do once their next date arrives.
@@ -195,15 +216,42 @@ class TaskRepository:
             if task.due_date:
                 start = task.repeat_start or task.due_date
                 due_date = current_occurrence(task.repeat, start, task.next_repeat, today)
+            with transaction(self._connection):
+                self._start_new_session(task)
+                self._connection.execute(
+                    """
+                    UPDATE tasks
+                    SET status = ?, due_date = ?, next_repeat = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (Status.TO_DO, _to_text(due_date), _now(), task.id),
+                )
+        return len(ready)
+
+    def _start_new_session(self, task: Task) -> None:
+        """Keep the coaching session of the date that passed, and begin an empty one."""
+        completions = self.list_completions(task.id)
+        completed_on = completions[0].completed_at if completions else task.updated_at
+        cursor = self._connection.execute(
+            """
+            UPDATE coaching_sessions SET day = ?, preparation = ?
+            WHERE task_id = ? AND day IS NULL
+            """,
+            (
+                _to_text(task.due_date or completed_on.astimezone().date()),
+                task.notes,
+                task.id,
+            ),
+        )
+        if cursor.rowcount:
             self._connection.execute(
                 """
-                UPDATE tasks
-                SET status = ?, due_date = ?, next_repeat = NULL, updated_at = ?
-                WHERE id = ?
+                INSERT INTO coaching_sessions (task_id, member_id, type)
+                SELECT task_id, member_id, type FROM coaching_sessions
+                WHERE task_id = ? ORDER BY id DESC LIMIT 1
                 """,
-                (Status.TO_DO, _to_text(due_date), _now(), task.id),
+                (task.id,),
             )
-        return len(ready)
 
 
 def _date_to_return(
@@ -243,4 +291,9 @@ def _to_task(row: sqlite3.Row) -> Task:
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
         tracks=TrackedWork(row["tracks"]) if row["tracks"] else None,
+        client=row["client"],
+        calendar_changed=(
+            bool(row["calendar_changed"]) and row["status"] != Status.COMPLETED
+        ),
+        waiting=bool(row["waiting"]) and row["status"] == Status.IN_PROGRESS,
     )

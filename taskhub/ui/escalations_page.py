@@ -15,23 +15,34 @@ from PySide6.QtWidgets import (
 )
 
 from taskhub.core.escalations import Escalation, EscalationStatus
+from taskhub.core.models import Priority
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.ui.formatting import format_date
 from taskhub.ui.forms import optional
-from taskhub.ui.record_dialog import RecordDialog, date_edit, enum_choice, notes_edit
+from taskhub.ui.record_dialog import (
+    RecordDialog,
+    date_edit,
+    enum_choice,
+    notes_edit,
+    priority_choice,
+)
 from taskhub.ui.record_table import RecordTable, record_panel
-from taskhub.ui.theme import APRICOT, CORAL, MINT
+from taskhub.ui.theme import APRICOT, CORAL, MINT, PRIORITY_COLORS, SKY
 from taskhub.ui.widgets import button
 
 _STATUS_COLORS = {
     EscalationStatus.OPEN: APRICOT,
+    EscalationStatus.IN_PROGRESS: SKY,
     EscalationStatus.WAITING: None,
     EscalationStatus.RESOLVED: MINT,
 }
 
 
 class EscalationsPage(QWidget):
-    """Saves changes itself and reports them, so other pages can update."""
+    """Shows the board's escalation tasks with their client and next step.
+
+    Saves changes itself and reports them, so other pages can update.
+    """
 
     changed = Signal()
 
@@ -41,7 +52,7 @@ class EscalationsPage(QWidget):
         self._today = today
 
         self.table = RecordTable(
-            ("Client", "Issue", "Next step", "Due", "Status", "Opened"),
+            ("Client", "Issue", "Next step", "Due", "Priority", "Status", "Opened"),
             flexible=("Client", "Issue", "Next step"),
         )
         self.table.open_requested.connect(self.open)
@@ -53,6 +64,7 @@ class EscalationsPage(QWidget):
         self.add_button.clicked.connect(self.add)
         self.status_buttons = {
             EscalationStatus.RESOLVED: button("Resolve", "check"),
+            EscalationStatus.IN_PROGRESS: button("Start", "progress"),
             EscalationStatus.WAITING: button("Mark as waiting", "clock"),
             EscalationStatus.OPEN: button("Mark as open", "flag"),
         }
@@ -87,21 +99,25 @@ class EscalationsPage(QWidget):
     def open(self, escalation: Escalation) -> None:
         self._run_dialog(EscalationDialog(self, self._client_names(), self._today, escalation))
 
+    def open_task(self, task_id: int) -> None:
+        self.open(next(e for e in self._escalations.list_all() if e.id == task_id))
+
     def _run_dialog(self, dialog: "EscalationDialog") -> None:
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         if dialog.delete_confirmed:
             self._escalations.delete(dialog.value().id)
             self.changed.emit()
         elif accepted:
-            self._escalations.save(dialog.value(), self._today)
+            self._escalations.save(dialog.value())
             self.changed.emit()
         dialog.deleteLater()
 
     def _client_names(self) -> list[str]:
-        return sorted({e.client for e in self._escalations.list_all()}, key=str.casefold)
+        clients = {e.client for e in self._escalations.list_all() if e.client}
+        return sorted(clients, key=str.casefold)
 
     def _set_status(self, status: EscalationStatus) -> None:
-        self._escalations.save(replace(self.table.selected_record(), status=status), self._today)
+        self._escalations.save(replace(self.table.selected_record(), status=status))
         self.changed.emit()
 
     def _show_records(self) -> None:
@@ -123,10 +139,11 @@ class EscalationsPage(QWidget):
         if escalation.resolved_on:
             status = f"{status} {format_date(escalation.resolved_on, self._today)}"
         return [
-            (escalation.client, None),
+            (escalation.client or "", None),
             (escalation.issue, None),
             (escalation.next_step or "", None),
             due,
+            (escalation.priority.value, PRIORITY_COLORS[escalation.priority]),
             (status, _STATUS_COLORS[escalation.status]),
             (format_date(escalation.opened_on, self._today), None),
         ]
@@ -145,8 +162,16 @@ class EscalationDialog(RecordDialog):
         today: date,
         escalation: Escalation | None = None,
     ) -> None:
-        super().__init__(parent, "escalation", "flag", is_new=escalation is None)
+        super().__init__(
+            parent,
+            "escalation",
+            "flag",
+            is_new=escalation is None,
+            deleted_with_it=" and its card on the board",
+        )
         self._id = escalation.id if escalation else None
+        # A task from the board may not have a client yet.
+        self._client_is_required = escalation is None or bool(escalation.client)
         self._resolved_on = escalation.resolved_on if escalation else None
 
         self.client = QLineEdit()
@@ -159,10 +184,11 @@ class EscalationDialog(RecordDialog):
         self.has_due_date = QCheckBox("Set a due date")
         self.due_date = date_edit(today)
         self.status = enum_choice(EscalationStatus)
+        self.priority = priority_choice(escalation.priority if escalation else Priority.HIGH)
         self.opened_on = date_edit(today)
         self.notes = notes_edit()
         if escalation:
-            self.client.setText(escalation.client)
+            self.client.setText(escalation.client or "")
             self.issue.setText(escalation.issue)
             self.next_step.setText(escalation.next_step or "")
             self.status.setCurrentText(escalation.status.value)
@@ -175,8 +201,10 @@ class EscalationDialog(RecordDialog):
         self.form.add_row(("&Client", self.client))
         self.form.add_row(("&Issue", self.issue))
         self.form.add_row(("Ne&xt step", self.next_step))
-        self.form.add_row(("Due", optional(self.has_due_date, self.due_date)))
-        self.form.add_row(("&Status", self.status), ("&Opened", self.opened_on))
+        self.form.add_row(("&Status", self.status), ("&Priority", self.priority))
+        self.form.add_row(
+            ("Due", optional(self.has_due_date, self.due_date)), ("&Opened", self.opened_on)
+        )
         self.form.add_row(("&Notes", self.notes))
 
         self.client.textChanged.connect(self._update_controls)
@@ -186,19 +214,19 @@ class EscalationDialog(RecordDialog):
 
     def value(self) -> Escalation:
         return Escalation(
-            client=self.client.text().strip(),
+            client=self.client.text().strip() or None,
             issue=self.issue.text().strip(),
             opened_on=self.opened_on.date().toPython(),
             next_step=self.next_step.text().strip() or None,
             due_date=self.due_date.date().toPython() if self.has_due_date.isChecked() else None,
             status=EscalationStatus(self.status.currentText()),
             notes=self.notes.toPlainText().strip() or None,
+            priority=Priority(self.priority.currentText()),
             resolved_on=self._resolved_on,
             id=self._id,
         )
 
     def _update_controls(self) -> None:
         self.due_date.setEnabled(self.has_due_date.isChecked())
-        self.save_button.setEnabled(
-            bool(self.client.text().strip() and self.issue.text().strip())
-        )
+        has_client = bool(self.client.text().strip()) or not self._client_is_required
+        self.save_button.setEnabled(has_client and bool(self.issue.text().strip()))

@@ -7,6 +7,8 @@ for 9:00 is always shown at 9:00.
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from taskhub.core.session_import import ImportMode
+
 # All-day events have no start time, so their reminders count back from here.
 ALL_DAY_REMINDER_TIME = time(9)
 
@@ -28,6 +30,8 @@ class CalendarEvent:
     id: int | None = None  # only for events created in this application
     calendar: str | None = None  # name of the outside calendar it was synced from
     uid: str | None = None  # the outside calendar's own identifier
+    occurrence: str = ""  # which date of a repeating outside event it is
+    task_id: int | None = None  # the task that was made from it
 
     @property
     def is_editable(self) -> bool:
@@ -69,6 +73,7 @@ class ExternalCalendar:
     reminder_minutes: int | None
     last_synced_at: datetime | None  # local time of the last successful sync
     last_error: str | None  # why the latest sync failed, if it did
+    imports: ImportMode = ImportMode.NONE  # which events become coaching sessions
 
 
 def start_of_week(day: date, first_weekday: int) -> date:

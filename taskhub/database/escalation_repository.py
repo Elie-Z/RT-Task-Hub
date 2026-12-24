@@ -1,78 +1,106 @@
-"""Reading and writing client escalations."""
+"""Reading and writing client escalations, which are tasks with extra details."""
 
 import sqlite3
 from datetime import date
 
 from taskhub.core.escalations import Escalation, EscalationStatus
+from taskhub.core.models import Section, Status, Task
+from taskhub.database.category_repository import CategoryRepository
+from taskhub.database.task_repository import TaskRepository
+from taskhub.database.transaction import transaction
 
 
 class EscalationRepository:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
+        self._tasks = TaskRepository(connection)
+        self._categories = CategoryRepository(connection)
 
     def list_all(self) -> list[Escalation]:
-        """Return unresolved escalations by due date, then resolved ones, latest first."""
-        rows = self._connection.execute(
-            """
-            SELECT * FROM escalations
-            ORDER BY resolved_on IS NOT NULL, resolved_on DESC,
-                     due_date IS NULL, due_date, opened_on, id
-            """
-        )
-        return [
-            Escalation(
-                client=row["client"],
-                issue=row["issue"],
-                opened_on=date.fromisoformat(row["opened_on"]),
-                next_step=row["next_step"],
-                due_date=_to_date(row["due_date"]),
-                status=EscalationStatus(row["status"]),
-                notes=row["notes"],
-                resolved_on=_to_date(row["resolved_on"]),
-                id=row["id"],
-            )
-            for row in rows
-        ]
+        """Return unresolved escalations by due date, then resolved ones, latest first.
 
-    def save(self, escalation: Escalation, today: date) -> None:
-        """Store a new escalation, or replace the stored one with the same ID.
-
-        The day it was resolved is recorded once, and cleared if it is reopened.
+        These are all tasks of the escalations category, wherever they were created.
+        The starter task that only counts the escalations is not one itself.
         """
-        resolved_on = (escalation.resolved_on or today) if escalation.is_resolved else None
-        values = (
-            escalation.client.strip(),
-            escalation.issue.strip(),
-            escalation.opened_on.isoformat(),
-            escalation.next_step,
-            escalation.due_date.isoformat() if escalation.due_date else None,
-            escalation.status,
-            escalation.notes,
-            resolved_on.isoformat() if resolved_on else None,
+        details = {
+            row["task_id"]: row
+            for row in self._connection.execute("SELECT * FROM escalation_details")
+        }
+        category = self._categories.name_for(Section.ESCALATIONS)
+        escalations = [
+            self._to_escalation(task, details.get(task.id))
+            for task in self._tasks.list_tasks()
+            if task.category == category and not task.tracks
+        ]
+        unresolved = [e for e in escalations if not e.is_resolved]
+        unresolved.sort(key=lambda e: (e.due_date or date.max, e.opened_on, e.id))
+        resolved = [e for e in escalations if e.is_resolved]
+        resolved.sort(key=lambda e: (e.resolved_on or date.min, e.id), reverse=True)
+        return unresolved + resolved
+
+    def save(self, escalation: Escalation) -> None:
+        """Store a new escalation, or replace the stored one with the same ID."""
+        task_details = {
+            "title": escalation.issue,
+            "priority": escalation.priority,
+            "status": escalation.status.task_status,
+            "due_date": escalation.due_date,
+            "notes": escalation.notes,
+        }
+        with transaction(self._connection):
+            task_id = escalation.id
+            if task_id is None:
+                category = self._categories.name_for(Section.ESCALATIONS)
+                task_id = self._tasks.add(category=category, **task_details).id
+            else:
+                self._tasks.change(task_id, **task_details)
+            self._connection.execute(
+                """
+                INSERT OR REPLACE INTO escalation_details
+                    (task_id, client, opened_on, next_step, waiting)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    task_id,
+                    (escalation.client or "").strip() or None,
+                    escalation.opened_on.isoformat(),
+                    escalation.next_step,
+                    escalation.status == EscalationStatus.WAITING,
+                ),
+            )
+
+    def has_details(self, task_id: int) -> bool:
+        row = self._connection.execute(
+            "SELECT 1 FROM escalation_details WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        return row is not None
+
+    def delete(self, task_id: int) -> None:
+        self._tasks.delete(task_id)
+
+    def _to_escalation(self, task: Task, details: sqlite3.Row | None) -> Escalation:
+        status = {
+            Status.TO_DO: EscalationStatus.OPEN,
+            Status.IN_PROGRESS: EscalationStatus.IN_PROGRESS,
+            Status.COMPLETED: EscalationStatus.RESOLVED,
+        }[task.status]
+        resolved_on = None
+        if status == EscalationStatus.RESOLVED:
+            if completions := self._tasks.list_completions(task.id):
+                resolved_on = completions[0].completed_at.astimezone().date()
+        return Escalation(
+            client=task.client,
+            issue=task.title,
+            opened_on=(
+                date.fromisoformat(details["opened_on"])
+                if details
+                else task.created_at.astimezone().date()
+            ),
+            next_step=details["next_step"] if details else None,
+            due_date=task.due_date,
+            status=EscalationStatus.WAITING if task.waiting else status,
+            notes=task.notes,
+            priority=task.priority,
+            resolved_on=resolved_on,
+            id=task.id,
         )
-        if escalation.id is None:
-            self._connection.execute(
-                """
-                INSERT INTO escalations
-                    (client, issue, opened_on, next_step, due_date, status, notes, resolved_on)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                values,
-            )
-        else:
-            self._connection.execute(
-                """
-                UPDATE escalations
-                SET client = ?, issue = ?, opened_on = ?, next_step = ?, due_date = ?,
-                    status = ?, notes = ?, resolved_on = ?
-                WHERE id = ?
-                """,
-                (*values, escalation.id),
-            )
-
-    def delete(self, escalation_id: int) -> None:
-        self._connection.execute("DELETE FROM escalations WHERE id = ?", (escalation_id,))
-
-
-def _to_date(text: str | None) -> date | None:
-    return date.fromisoformat(text) if text else None

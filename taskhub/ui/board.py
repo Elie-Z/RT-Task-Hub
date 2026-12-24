@@ -390,7 +390,7 @@ class TaskCard(Lifting, ClickableFrame):
         policy = self.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.setSizePolicy(policy)
-        self.setAccessibleName(f"{task.title}, {task.priority} priority, {task.status}")
+        self.setAccessibleName(f"{task.full_title}, {task.priority} priority, {task.status}")
 
         done = task.status == Status.COMPLETED
         self.setProperty("done", done)
@@ -405,11 +405,17 @@ class TaskCard(Lifting, ClickableFrame):
         layout = QVBoxLayout(self)
         layout.setSpacing(6)
         layout.addLayout(labels)
-        layout.addWidget(plain_label(task.title, "cardTitle", wrap=True))
+        layout.addWidget(plain_label(task.full_title, "cardTitle", wrap=True))
 
         if open_work:
             label = plain_label(describe_open_work(task.tracks, open_work), "openWork", wrap=True)
             layout.addLayout(_detail("inbox", YELLOW, label))
+        if task.calendar_changed:
+            label = plain_label("Changed in your calendar", "openWork", wrap=True)
+            layout.addLayout(_detail("calendar", YELLOW, label))
+        if task.waiting:
+            label = plain_label("Waiting for someone else", "cardDetail", wrap=True)
+            layout.addLayout(_detail("users", MUTED, label))
         if task.due_date:
             overdue = task.is_overdue(today)
             prefix = "Overdue: was due" if overdue else "Due"

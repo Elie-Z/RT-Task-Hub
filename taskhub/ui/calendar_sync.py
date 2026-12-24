@@ -20,6 +20,7 @@ class CalendarSync(QObject):
     """
 
     updated = Signal()  # events or sync status changed
+    synced = Signal(int)  # calendar ID, after new events were stored
     _downloaded = Signal(int, object)  # calendar ID, list of events or FeedError
 
     def __init__(self, calendars: CalendarRepository, parent: QObject) -> None:
@@ -64,4 +65,5 @@ class CalendarSync(QObject):
             self._calendars.save_sync_error(calendar_id, str(result))
         else:
             self._calendars.save_synced_events(calendar_id, result, datetime.now())
+            self.synced.emit(calendar_id)
         self.updated.emit()

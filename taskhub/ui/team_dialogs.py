@@ -178,8 +178,12 @@ class CorrectionDialog(RecordDialog):
         self.reason.setPlainText(correction.reason or "")
 
 
-def member_choice(members: list[TeamMember], selected: TeamMember | None) -> QComboBox:
+def member_choice(
+    members: list[TeamMember], selected: TeamMember | None, *, optional: bool = False
+) -> QComboBox:
     combo = QComboBox()
+    if optional:
+        combo.addItem("Not chosen yet", None)
     # Someone who has left the team still belongs on their own records.
     if selected and selected not in members:
         members = [selected, *members]

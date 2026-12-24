@@ -12,7 +12,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from taskhub.core.models import Priority
 from taskhub.ui.forms import FormLayout, button_row, delete_button, dialog_layout, with_calendar
+from taskhub.ui.icons import dot
+from taskhub.ui.theme import PRIORITY_COLORS
 
 
 class RecordDialog(QDialog):
@@ -72,6 +75,14 @@ class RecordDialog(QDialog):
 def enum_choice(values: type) -> QComboBox:
     combo = QComboBox()
     combo.addItems([value.value for value in values])
+    return combo
+
+
+def priority_choice(selected: Priority) -> QComboBox:
+    combo = enum_choice(Priority)
+    for index, priority in enumerate(Priority):
+        combo.setItemIcon(index, dot(PRIORITY_COLORS[priority]))
+    combo.setCurrentText(selected.value)
     return combo
 
 

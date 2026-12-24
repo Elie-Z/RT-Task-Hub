@@ -3,10 +3,12 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 from PySide6.QtCore import QDateTime, Qt
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFrame, QMessageBox
 
 from taskhub.core.events import CalendarEvent
+from taskhub.core.outlook import new_event_link
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.connection import open_database
 from taskhub.database.task_repository import TaskRepository
@@ -216,3 +218,49 @@ def test_synced_event_opens_read_only(window, calendars):
 
     assert "From Outlook" in texts[0] and "Room 1" in texts[0]
     assert "“Work”" in texts[0]
+
+
+def test_event_is_saved_and_handed_to_outlook(window, calendars, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        QDesktopServices, "openUrl", lambda url: opened.append(bytes(url.toEncoded())) or True
+    )
+
+    def fill_in(dialog):
+        assert not dialog.outlook_button.isEnabled()
+        dialog.title.setText("Client call")
+        dialog.notes.setPlainText("Private")
+        dialog.outlook_button.click()
+
+    during_dialog(fill_in)
+    window.dashboard.week.add_button.click()
+    (event,) = calendars.list_events(TODAY, TODAY)
+    assert opened == [new_event_link("Client call", event.start, event.end).encode()]
+    assert b"Private" not in opened[0]
+
+    during_dialog(lambda dialog: dialog.outlook_button.click())
+    window.open_event(event)
+    assert len(opened) == 2
+    during_dialog(lambda dialog: dialog.save_button.click())
+    window.open_event(event)
+    assert len(opened) == 2
+
+    calendar_id = calendars.add_calendar("Work", "https://example.com/a.ics", None)
+    returned = event_at(9, "Client call", uid="x")
+    calendars.save_synced_events(calendar_id, [returned], datetime.now())
+    window.refresh_week()
+    assert items(window) == [("Client call", "09:00–09:30")]
+
+    def check(dialog):
+        assert not dialog.outlook_button.isEnabled()
+        assert dialog.outlook_button.toolTip() == "Already in your calendar"
+        assert dialog.save_button.isEnabled()
+        dialog.reject()
+
+    during_dialog(check)
+    window.open_event(event)
+
+
+def test_all_day_event_is_handed_over_as_dates():
+    link = new_event_link("Leave", datetime(2027, 1, 5), datetime(2027, 1, 7), all_day=True)
+    assert "startdt=2027-01-05&enddt=2027-01-07&allday=true" in link

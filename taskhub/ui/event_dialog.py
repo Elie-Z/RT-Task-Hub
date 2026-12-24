@@ -34,12 +34,20 @@ class EventDialog(QDialog):
     """Collects event details. The caller saves them.
 
     After exec(), check `delete_confirmed` first, then use `value()` if the
-    dialog was accepted.
+    dialog was accepted. `outlook_requested` tells whether to open Outlook after saving.
     """
 
-    def __init__(self, parent: QWidget, day: date, event: CalendarEvent | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        day: date,
+        event: CalendarEvent | None = None,
+        in_calendar: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.delete_confirmed = False
+        self.outlook_requested = False
+        self._in_calendar = in_calendar  # already in one of the synced calendars
         self.setWindowTitle("Edit event" if event else "New event")
         self.setMinimumWidth(540)
 
@@ -59,6 +67,15 @@ class EventDialog(QDialog):
         )
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self.accept)
+        self.outlook_button = QPushButton("Save and open Outlook")
+        self.outlook_button.setAutoDefault(False)
+        self.outlook_button.setToolTip(
+            "Already in your calendar"
+            if in_calendar
+            else "Opens Outlook in your browser with the title and time filled in.\n"
+            "It is added to Outlook when you choose Save there. Notes are not sent."
+        )
+        self.outlook_button.clicked.connect(self._request_outlook)
         cancel_button = QPushButton("Cancel")
         cancel_button.setAutoDefault(False)
         cancel_button.clicked.connect(self.reject)
@@ -78,7 +95,7 @@ class EventDialog(QDialog):
 
         layout = dialog_layout(self, "calendar")
         layout.addLayout(form)
-        layout.addLayout(button_row(left, (cancel_button, self.save_button)))
+        layout.addLayout(button_row(left, (cancel_button, self.outlook_button, self.save_button)))
 
         if event:
             self._load(event)
@@ -143,7 +160,13 @@ class EventDialog(QDialog):
             self.help.setText("Reminders for all-day events count from 9:00." if all_day else "")
             valid = True
         self.help.setVisible(bool(self.help.text()))
-        self.save_button.setEnabled(valid and bool(value.title))
+        can_save = valid and bool(value.title)
+        self.save_button.setEnabled(can_save)
+        self.outlook_button.setEnabled(can_save and not self._in_calendar)
+
+    def _request_outlook(self) -> None:
+        self.outlook_requested = True
+        self.accept()
 
     def _confirm_delete(self) -> None:
         answer = QMessageBox.question(

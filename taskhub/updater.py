@@ -59,7 +59,7 @@ class Release:
 
 
 def package_name(version: str) -> str:
-    """The portable ZIP is also what the launcher downloads to update itself from."""
+    """The ZIP that installed launchers download. New users get the Setup file instead."""
     # Installed launchers expect this name, so it stays as it was in version 1.0.
     return f"RT-Task-Hub-{version}-portable.zip"
 

@@ -4,6 +4,7 @@ from datetime import date
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QLabel,
     QLineEdit,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from taskhub.core.session_import import ImportMode
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.sync.calendar_feed import FeedError, normalize_url
 from taskhub.ui.calendar_sync import CalendarSync
@@ -22,15 +24,23 @@ from taskhub.ui.formatting import describe_sync
 from taskhub.ui.forms import FormLayout, button_row, delete_button, dialog_layout
 from taskhub.ui.widgets import button
 
+_IMPORTS_ROLE = Qt.ItemDataRole.UserRole + 1
 _HELP = (
     "Events from these calendars appear on the dashboard. This is one-way: changes made "
-    "here are not sent back.\n\n"
-    "Where to find the link:\n"
+    "here are not sent back. For coaching cards, publish the calendar with titles, not only "
+    "with your availability.\n"
     "•  Google Calendar: Settings, choose the calendar, “Secret address in iCal format”.\n"
     "•  Outlook on the web: Settings, Shared calendars, publish a calendar, copy the ICS link.\n"
-    "•  iCloud: share the calendar as a Public Calendar and copy its link.\n\n"
+    "•  iCloud: share the calendar as a Public Calendar and copy its link.\n"
     "Anyone who has the link can read the calendar, so keep it private. "
     "It is stored only on this computer."
+)
+
+
+_IMPORT_CHOICES = (
+    ("Do not make cards", ImportMode.NONE),
+    ("Events starting with “Coaching”, ask about others that mention it", ImportMode.MATCHING),
+    ("Every event in this calendar", ImportMode.ALL),
 )
 
 
@@ -45,13 +55,20 @@ class CalendarsDialog(QDialog):
         self.setMinimumWidth(600)
 
         self.list = QListWidget()
-        self.list.setFixedHeight(110)
+        self.list.setFixedHeight(76)
         self.list.currentRowChanged.connect(self._update_controls)
         self.sync_button = button("Sync now", "sync")
         self.sync_button.setAutoDefault(False)
         self.sync_button.clicked.connect(sync.sync_all)
         self.remove_button = delete_button("Remove…")
         self.remove_button.clicked.connect(self._remove)
+
+        self.imports = QComboBox()
+        for label, mode in _IMPORT_CHOICES:
+            self.imports.addItem(label, mode)
+        self.imports.activated.connect(self._set_imports)
+        imports_form = FormLayout()
+        imports_form.add_row(("&Coaching cards from the selected calendar", self.imports))
 
         help_text = QLabel(_HELP, objectName="secondary")
         help_text.setTextFormat(Qt.TextFormat.PlainText)
@@ -79,6 +96,7 @@ class CalendarsDialog(QDialog):
         layout.addWidget(QLabel("Connected calendars", objectName="sectionTitle"))
         layout.addWidget(self.list)
         layout.addLayout(button_row((self.sync_button, self.remove_button), ()))
+        layout.addLayout(imports_form)
         layout.addSpacing(6)
         layout.addWidget(QLabel("Connect a calendar", objectName="sectionTitle"))
         layout.addWidget(help_text)
@@ -95,6 +113,7 @@ class CalendarsDialog(QDialog):
         for calendar in self._calendars.list_calendars():
             item = QListWidgetItem(f"{calendar.name}: {describe_sync(calendar, date.today())}")
             item.setData(Qt.ItemDataRole.UserRole, calendar.id)
+            item.setData(_IMPORTS_ROLE, calendar.imports.value)
             self.list.addItem(item)
         self.list.setCurrentRow(min(max(row, 0), self.list.count() - 1))
         self._update_controls()
@@ -103,7 +122,13 @@ class CalendarsDialog(QDialog):
         has_calendars = self.list.count() > 0
         self.sync_button.setEnabled(has_calendars and not self._sync.is_syncing)
         self.sync_button.setText(" Syncing…" if self._sync.is_syncing else " Sync now")
-        self.remove_button.setEnabled(self.list.currentItem() is not None)
+        item = self.list.currentItem()
+        self.remove_button.setEnabled(item is not None)
+        self.imports.setEnabled(item is not None)
+        mode = item.data(_IMPORTS_ROLE) if item else ImportMode.NONE
+        self.imports.setCurrentIndex(
+            next(i for i, (_, each) in enumerate(_IMPORT_CHOICES) if each == mode)
+        )
         self.add_button.setEnabled(bool(self.name.text().strip() and self.url.text().strip()))
 
     def _add(self) -> None:
@@ -113,16 +138,24 @@ class CalendarsDialog(QDialog):
             QMessageBox.warning(self, "Connect calendar", str(error))
             return
         self._calendars.add_calendar(self.name.text(), url, self.reminder.currentData())
+        self._reload()
+        self.list.setCurrentRow(self.list.count() - 1)
         self.name.clear()
         self.url.clear()
         self._sync.sync_all()
+
+    def _set_imports(self, index: int) -> None:
+        calendar_id = self.list.currentItem().data(Qt.ItemDataRole.UserRole)
+        self._calendars.set_imports(calendar_id, _IMPORT_CHOICES[index][1], date.today())
+        self._reload()
+        self._sync.sync_all()  # the cards are made from what this downloads
 
     def _remove(self) -> None:
         answer = QMessageBox.question(
             self,
             "Remove calendar",
             "Stop syncing this calendar and remove its events from this app? "
-            "The original calendar is not changed.",
+            "The original calendar and the cards made from it are not changed.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )

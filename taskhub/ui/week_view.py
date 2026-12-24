@@ -36,12 +36,14 @@ class WeekView(QFrame):
     escalation_requested = Signal(object)  # Escalation
     coaching_requested = Signal(object)  # CoachingSession
     calendars_requested = Signal()
+    sync_requested = Signal()
 
     def __init__(self, today: date) -> None:
         super().__init__(objectName="panel")
         # Qt counts weekdays from 1 and Python from 0, both starting on Monday.
         self._first_weekday = QLocale.system().firstDayOfWeek().value - 1
         self._today = today
+        self._times: dict[int, str] = {}  # of tasks made from a calendar event
         self.go_to(today)
 
         self.heading = QLabel(objectName="sectionTitle")
@@ -55,8 +57,11 @@ class WeekView(QFrame):
         next_button.clicked.connect(lambda: self._move(7))
         self.this_week_button = QPushButton("This week")
         self.this_week_button.clicked.connect(self.show_this_week)
-        calendars_button = button("Sync calendars…", "sync")
+        calendars_button = button("Calendars…", "calendar")
         calendars_button.clicked.connect(self.calendars_requested)
+        self.refresh_button = button("Refresh", "sync")
+        self.refresh_button.setToolTip("Get the latest events now instead of within 15 minutes")
+        self.refresh_button.clicked.connect(self.sync_requested)
         self.add_button = button("Add event", "plus")
         self.add_button.clicked.connect(self._add_on_best_day)
 
@@ -66,6 +71,7 @@ class WeekView(QFrame):
         for control in (previous_button, self.this_week_button, next_button):
             controls.addWidget(control)
         controls.addStretch()
+        controls.addWidget(self.refresh_button)
         controls.addWidget(calendars_button)
         controls.addWidget(self.add_button)
 
@@ -94,7 +100,20 @@ class WeekView(QFrame):
         sessions: list[CoachingSession],
         today: date,
     ) -> None:
+        """Show these. Each thing is shown once, in its most detailed form.
+
+        So a session stands for its task, and also for the event it was made from.
+        """
         self._today = today
+        detailed = {e.id for e in escalations} | {s.task_id for s in sessions if s.member}
+        days_of_tasks = {task.id: task.due_date for task in tasks}
+        self._times = {
+            event.task_id: event_time_on(event, event.start.date())
+            for event in events
+            if event.task_id and days_of_tasks.get(event.task_id) == event.start.date()
+        }
+        events = [event for event in events if event.task_id not in self._times]
+        tasks = [task for task in tasks if task.id not in detailed]
         self.heading.setText(
             f"{format_date(self.first_day, today)} – {format_date(self.last_day, today)}"
         )
@@ -113,7 +132,11 @@ class WeekView(QFrame):
         self._days.deleteLater()
         self._days = days
 
-    def show_sync_status(self, text: str) -> None:
+    def show_sync_status(self, text: str, is_syncing: bool) -> None:
+        """Describe the last sync of each calendar. Without calendars there is no text."""
+        self.refresh_button.setVisible(bool(text))
+        self.refresh_button.setEnabled(not is_syncing)
+        self.refresh_button.setText(" Refreshing…" if is_syncing else " Refresh")
         self.sync_status.setText(text)
         self.sync_status.setVisible(bool(text))
 
@@ -191,14 +214,17 @@ class WeekView(QFrame):
                     detail = "Task completed"
                 else:
                     detail = "Task overdue" if overdue else "Task due"
+                if time := self._times.get(task.id):
+                    detail = f"{time}, {detail.lower()}"
                 item = _Item(task.title, detail, "overdue" if overdue else "task")
                 self._forward(item, lambda task_id=task.id: self.task_requested.emit(task_id))
                 layout.addWidget(item)
         for escalation in escalations:
             if escalation.due_date == day and not escalation.is_resolved:
                 overdue = escalation.is_overdue(self._today)
+                title = escalation.next_step or escalation.issue
                 item = _Item(
-                    f"{escalation.client}: {escalation.next_step or escalation.issue}",
+                    f"{escalation.client}: {title}" if escalation.client else title,
                     "Escalation overdue" if overdue else "Escalation due",
                     "overdue" if overdue else "task",
                 )
@@ -219,15 +245,18 @@ class WeekView(QFrame):
         """Create the day's sessions and the open actions that are due."""
         items = []
         for session in sessions:
-            if session.day == day:
+            name = session.member.name if session.member else session.title
+            if session.member and session.day == day:
                 logged = session.status(self._today) == SessionStatus.LOGGED
                 detail = f"{session.type}, logged" if logged else session.type.value
-                items.append((_Item(session.member.name, detail, "event"), session))
+                if not session.is_past and (time := self._times.get(session.task_id)):
+                    detail = f"{time}, {detail.lower()}"
+                items.append((_Item(name, detail, "event"), session))
             for action in session.actions:
                 if action.due_date == day and not action.done:
                     overdue = action.is_overdue(self._today)
                     item = _Item(
-                        f"{session.member.name}: {action.text}",
+                        f"{name}: {action.text}",
                         "Action overdue" if overdue else "Action due",
                         "overdue" if overdue else "task",
                     )

@@ -9,7 +9,7 @@ remove one that has been released: existing databases have already run it.
 """
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 
 from taskhub.core.links import LINK_CATEGORIES
 from taskhub.core.starter_catalog import STARTER_CATEGORIES, STARTER_TASKS
@@ -276,6 +276,191 @@ def _add_coaching(connection: sqlite3.Connection) -> None:
     )
 
 
+def _link_records_to_tasks(connection: sqlite3.Connection) -> None:
+    """Make every escalation and coaching session the details of a task.
+
+    What both had (title, status, due date, notes) moves to the task, so that it is
+    stored only once. Details refer to their task and are deleted with it.
+    """
+    connection.execute("ALTER TABLE categories ADD COLUMN section TEXT")
+    # The starter categories always have these IDs, whatever they are called now.
+    connection.executemany(
+        "UPDATE categories SET section = ? WHERE id = ?", [("coaching", 2), ("escalations", 4)]
+    )
+    escalations = _move_escalations(connection)
+    sessions = _move_coaching_sessions(connection)
+
+    connection.execute("CREATE TABLE startup_notice (text TEXT NOT NULL)")
+    if escalations or sessions:
+        connection.execute(
+            "INSERT INTO startup_notice (text) VALUES (?)",
+            (
+                "Coaching sessions and escalations are now cards on the board too, so you "
+                "only enter them once.\n\n"
+                f"Cards added: {escalations} for escalations and {sessions} for coaching "
+                "sessions. If you had already made a card for one of them yourself, you can "
+                "delete the card you made.",
+            ),
+        )
+
+
+def _move_escalations(connection: sqlite3.Connection) -> int:
+    connection.execute(
+        """
+        CREATE TABLE escalation_details (
+            task_id   INTEGER PRIMARY KEY REFERENCES tasks (id) ON DELETE CASCADE,
+            client    TEXT,
+            opened_on TEXT    NOT NULL,
+            next_step TEXT,
+            waiting   INTEGER NOT NULL
+        )
+        """
+    )
+    rows = connection.execute("SELECT * FROM escalations ORDER BY id").fetchall()
+    statuses = {"Open": "To Do", "Waiting": "In Progress", "Resolved": "Completed"}
+    for row in rows:
+        task_id = _insert_task(
+            connection, 4, row["issue"], "High", statuses[row["status"]], row["due_date"],
+            row["notes"], completed_on=row["resolved_on"],
+        )
+        connection.execute(
+            "INSERT INTO escalation_details VALUES (?, ?, ?, ?, ?)",
+            (task_id, row["client"], row["opened_on"], row["next_step"],
+             row["status"] == "Waiting"),
+        )
+    connection.execute("DROP TABLE escalations")
+    return len(rows)
+
+
+def _move_coaching_sessions(connection: sqlite3.Connection) -> int:
+    # New tables, because SQLite cannot make the existing member_id and day optional.
+    # Renaming the old sessions also redirects the old actions to them.
+    connection.execute("ALTER TABLE coaching_sessions RENAME TO old_sessions")
+    connection.execute("ALTER TABLE coaching_actions RENAME TO old_actions")
+    # `day` and `preparation` are only filled in once a repeating task has moved on to
+    # its next date. Until then they are the due date and the notes of the task.
+    connection.execute(
+        """
+        CREATE TABLE coaching_sessions (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id     INTEGER REFERENCES tasks (id) ON DELETE CASCADE,
+            member_id   INTEGER REFERENCES team_members (id),
+            day         TEXT,
+            type        TEXT NOT NULL CHECK (type IN ('Performance check-in', 'Coaching')),
+            preparation TEXT,
+            log         TEXT,
+            CHECK (task_id IS NOT NULL OR day IS NOT NULL)
+        )
+        """
+    )
+    connection.execute(
+        "CREATE UNIQUE INDEX current_session_of_task ON coaching_sessions (task_id) "
+        "WHERE day IS NULL"
+    )
+    connection.execute(
+        """
+        CREATE TABLE coaching_actions (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL REFERENCES coaching_sessions (id) ON DELETE CASCADE,
+            text       TEXT    NOT NULL CHECK (trim(text) <> ''),
+            due_date   TEXT    NOT NULL,
+            done       INTEGER NOT NULL
+        )
+        """
+    )
+    rows = connection.execute(
+        """
+        SELECT old_sessions.*, team_members.name AS member
+        FROM old_sessions JOIN team_members ON team_members.id = member_id
+        ORDER BY old_sessions.id
+        """
+    ).fetchall()
+    for row in rows:
+        task_id = _insert_task(
+            connection, 2, f"{row['type']}: {row['member']}", "Medium",
+            "Completed" if row["log"] else "To Do", row["day"], row["preparation"],
+            completed_on=row["day"] if row["log"] else None,
+        )
+        connection.execute(
+            """
+            INSERT INTO coaching_sessions (id, task_id, member_id, type, log)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (row["id"], task_id, row["member_id"], row["type"], row["log"]),
+        )
+    connection.execute("INSERT INTO coaching_actions SELECT * FROM old_actions")
+    connection.execute("DROP TABLE old_actions")
+    connection.execute("DROP TABLE old_sessions")
+    connection.execute(
+        "CREATE INDEX coaching_actions_by_session ON coaching_actions (session_id)"
+    )
+    return len(rows)
+
+
+def _insert_task(
+    connection: sqlite3.Connection,
+    category_id: int,
+    title: str,
+    priority: str,
+    status: str,
+    due_date: str | None,
+    notes: str | None,
+    completed_on: str | None,
+) -> int:
+    now = datetime.now(UTC).isoformat()
+    task_id = connection.execute(
+        """
+        INSERT INTO tasks (title, category_id, priority, status, due_date, notes,
+                           repeat_start, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (title, category_id, priority, status, due_date, notes, due_date, now, now),
+    ).lastrowid
+    if completed_on:
+        # Only the day was stored. Noon stays on that day if the time zone changes a little.
+        noon = datetime.combine(date.fromisoformat(completed_on), time(12)).astimezone(UTC)
+        connection.execute(
+            "INSERT INTO completions (task_id, completed_at, due_date) VALUES (?, ?, ?)",
+            (task_id, noon.isoformat(), due_date),
+        )
+    return task_id
+
+
+def _add_session_import(connection: sqlite3.Connection) -> None:
+    # Off for calendars that are already connected, until the user chooses otherwise.
+    connection.execute(
+        """
+        ALTER TABLE calendars ADD COLUMN imports TEXT NOT NULL DEFAULT 'none'
+            CHECK (imports IN ('none', 'matching', 'all'))
+        """
+    )
+    connection.execute("ALTER TABLE calendars ADD COLUMN imports_from TEXT")
+    # Which date of a repeating event it is. Empty for other events, and NULL for events
+    # stored before this was known.
+    connection.execute("ALTER TABLE external_events ADD COLUMN occurrence TEXT")
+    connection.execute(
+        """
+        CREATE TABLE event_links (
+            uid         TEXT    NOT NULL,
+            occurrence  TEXT    NOT NULL,
+            calendar_id INTEGER REFERENCES calendars (id) ON DELETE SET NULL,
+            task_id     INTEGER REFERENCES tasks (id) ON DELETE SET NULL,
+            title       TEXT    NOT NULL,
+            day         TEXT    NOT NULL,
+            new_title   TEXT,
+            new_day     TEXT,
+            misses      INTEGER NOT NULL DEFAULT 0,
+            kept        INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (uid, occurrence)
+        )
+        """
+    )
+    connection.execute("CREATE INDEX event_links_by_task ON event_links (task_id)")
+    connection.execute(
+        "CREATE TABLE event_choices (uid TEXT PRIMARY KEY, wanted INTEGER NOT NULL)"
+    )
+
+
 MIGRATIONS = (
     _create_initial_schema,
     _insert_starter_data,
@@ -286,6 +471,8 @@ MIGRATIONS = (
     _add_escalations,
     _add_links,
     _add_coaching,
+    _link_records_to_tasks,
+    _add_session_import,
 )
 
 

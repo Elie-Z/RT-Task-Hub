@@ -215,7 +215,7 @@ class _TaskRow(ClickableFrame):
             due = f"{'Overdue' if overdue else 'Due'} {format_date(task.due_date, today)}"
         elif task.status == Status.IN_PROGRESS:
             due = "In progress"
-        self.setAccessibleName(f"{task.title}, {task.priority} priority, {due}")
+        self.setAccessibleName(f"{task.full_title}, {task.priority} priority, {due}")
 
         priority = picture(dot(PRIORITY_COLORS[task.priority]))
         priority.setToolTip(f"{task.priority} priority")
@@ -227,13 +227,13 @@ class _TaskRow(ClickableFrame):
         layout.setContentsMargins(8, 7, 8, 7)
         layout.setSpacing(10)
         layout.addWidget(priority)
-        layout.addWidget(ElidedLabel(task.title, "rowTitle"), stretch=1)
+        layout.addWidget(ElidedLabel(task.full_title, "rowTitle"), stretch=1)
         layout.addWidget(tag(task.category, color))
         layout.addWidget(due_label)
 
         self.complete_button = _TickButton()
         self.complete_button.setToolTip("Mark as completed")
-        self.complete_button.setAccessibleName(f"Complete {task.title}")
+        self.complete_button.setAccessibleName(f"Complete {task.full_title}")
         self.complete_button.clicked.connect(self._complete)
         layout.addWidget(self.complete_button)
 

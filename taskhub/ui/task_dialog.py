@@ -1,7 +1,8 @@
 """Form for creating or editing a task."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
+from types import MappingProxyType
 from typing import Any
 
 from PySide6.QtCore import QDate
@@ -19,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from taskhub.core.models import Completion, Priority, Repeat, Status, Task
+from taskhub.core.models import Completion, Priority, Repeat, Section, Status, Task
 from taskhub.ui.formatting import REPEAT_LABELS, format_completion
 from taskhub.ui.forms import (
     FormLayout,
@@ -33,11 +34,18 @@ from taskhub.ui.icons import dot
 from taskhub.ui.theme import PRIORITY_COLORS, STATUS_COLORS
 
 
+_DETAILS_LABELS = {
+    Section.COACHING: "Save and open session",
+    Section.ESCALATIONS: "Save and open escalation",
+}
+
+
 class TaskDialog(QDialog):
     """Collects task details. The caller saves them.
 
     After exec(), check `delete_confirmed` first, then use `values()` if the
-    dialog was accepted.
+    dialog was accepted. If `details_requested`, show the form of the category's page
+    after saving; `sections` tells which categories have one.
     """
 
     def __init__(
@@ -46,8 +54,14 @@ class TaskDialog(QDialog):
         categories: list[str],
         task: Task | None = None,
         completions: Sequence[Completion] = (),
+        sections: Mapping[str, Section] = MappingProxyType({}),
+        deleted_with_it: str = "",
     ) -> None:
         super().__init__(parent)
+        # The starter tasks that count the records of a page are not records themselves.
+        self._sections = {} if task and task.tracks else sections
+        self._deleted_with_it = deleted_with_it
+        self.details_requested = False
         self.delete_confirmed = False
         self.setWindowTitle("Edit task" if task else "New task")
         self.setMinimumWidth(540)
@@ -72,6 +86,9 @@ class TaskDialog(QDialog):
         )
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self.accept)
+        self.details_button = QPushButton()
+        self.details_button.setAutoDefault(False)
+        self.details_button.clicked.connect(self._request_details)
         cancel_button = QPushButton("Cancel")
         cancel_button.setAutoDefault(False)
         cancel_button.clicked.connect(self.reject)
@@ -99,7 +116,7 @@ class TaskDialog(QDialog):
         subtitle = "" if task else "Give it a title. Everything else can be changed later."
         layout = dialog_layout(self, "columns", subtitle)
         layout.addLayout(form)
-        layout.addLayout(button_row(left, (cancel_button, self.save_button)))
+        layout.addLayout(button_row(left, (cancel_button, self.details_button, self.save_button)))
 
         self.priority.setCurrentText(Priority.MEDIUM.value)
         if task:
@@ -108,6 +125,7 @@ class TaskDialog(QDialog):
         self.title.textChanged.connect(self._update_controls)
         self.has_due_date.toggled.connect(self._update_controls)
         self.repeat.currentIndexChanged.connect(self._update_controls)
+        self.category.currentIndexChanged.connect(self._update_controls)
         self._update_controls()
 
     def values(self) -> dict[str, Any]:
@@ -135,7 +153,13 @@ class TaskDialog(QDialog):
             self.due_date.setDate(task.due_date)
 
     def _update_controls(self) -> None:
-        self.save_button.setEnabled(bool(self.title.text().strip()))
+        has_title = bool(self.title.text().strip())
+        self.save_button.setEnabled(has_title)
+        section = self._sections.get(self.category.currentText())
+        self.details_button.setVisible(section is not None)
+        self.details_button.setEnabled(has_title)
+        if section:
+            self.details_button.setText(_DETAILS_LABELS[section])
         self.due_date.setEnabled(self.has_due_date.isChecked())
 
         if self.repeat.currentData() == Repeat.NEVER:
@@ -150,11 +174,16 @@ class TaskDialog(QDialog):
         self.repeat_help.setText(help_text)
         self.repeat_help.setVisible(bool(help_text))
 
+    def _request_details(self) -> None:
+        self.details_requested = True
+        self.accept()
+
     def _confirm_delete(self) -> None:
         answer = QMessageBox.question(
             self,
             "Delete task",
-            "Delete this task and its completion history? This cannot be undone.",
+            "Delete this task and its completion history"
+            f"{self._deleted_with_it}? This cannot be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
