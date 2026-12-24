@@ -21,6 +21,9 @@ _OPEN_WORK_LABELS = {
     TrackedWork.PTO_PLOTTING: "to plot",
     TrackedWork.TIME_CORRECTIONS: "to validate",
     TrackedWork.ESCALATIONS: "unresolved",
+    TrackedWork.COACHING_SESSIONS: "upcoming",
+    TrackedWork.COACHING_NOTES: "without notes",
+    TrackedWork.COACHING_LOGS: "to complete",
 }
 
 

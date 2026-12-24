@@ -18,8 +18,10 @@ from taskhub.config import logo_path
 from taskhub.core.models import Priority, Repeat, Status
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
+from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.connection import open_database
 from taskhub.database.escalation_repository import EscalationRepository
+from taskhub.database.link_repository import LinkRepository
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui import main_window as main_window_module
@@ -53,7 +55,9 @@ def create_window(connection):
         CategoryRepository(connection),
         CalendarRepository(connection),
         TeamRepository(connection),
+        CoachingRepository(connection),
         EscalationRepository(connection),
+        LinkRepository(connection),
     )
 
 
@@ -382,11 +386,11 @@ def test_up_next_lists_open_tasks_by_due_date_and_opens_them(window, tasks):
 
 def test_every_page_has_its_own_heading(window):
     headings = set()
-    for index in range(4):
+    for index in range(window.pages.count()):
         window.page_buttons.button(index).click()
         assert window.pages.currentIndex() == index
         headings.add(window.page_title.text())
-    assert len(headings) == 4
+    assert len(headings) == window.pages.count()
 
 
 def test_sidebar_shrinks_to_icons_in_a_narrow_window(window):

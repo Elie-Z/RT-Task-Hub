@@ -2,11 +2,23 @@
 
 from datetime import date
 
-from PySide6.QtCore import QMimeData, Qt, QTimer, Signal
-from PySide6.QtGui import QDrag
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QMargins,
+    QMimeData,
+    QPoint,
+    QPropertyAnimation,
+    QRect,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import QColor, QDrag, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -16,21 +28,40 @@ from PySide6.QtWidgets import (
 )
 
 from taskhub.core.models import Priority, Repeat, Status, Task, TrackedWork
+from taskhub.ui import motion
 from taskhub.ui.filter_bar import FilterBar
 from taskhub.ui.formatting import REPEAT_LABELS, describe_open_work, format_date
 from taskhub.ui.icons import pixmap
 from taskhub.ui.theme import (
     CORAL,
+    CREAM,
+    MINT,
     MUTED,
     PRIORITY_COLORS,
+    RAISED,
     STATUS_COLORS,
     YELLOW,
     category_colors,
+    mix,
 )
-from taskhub.ui.widgets import picture, plain_label, set_state, tag
+from taskhub.ui.widgets import (
+    ClickableFrame,
+    FadingButton,
+    Lifting,
+    PriorityTag,
+    picture,
+    plain_label,
+    set_state,
+    tag,
+)
 
 _TASK_MIME_TYPE = "application/x-taskhub-task-id"
 _STATUS_ICONS = {Status.TO_DO: "inbox", Status.IN_PROGRESS: "progress", Status.COMPLETED: "done"}
+_ACTIONS = {
+    Status.TO_DO: (("Start", Status.IN_PROGRESS), ("Complete", Status.COMPLETED)),
+    Status.IN_PROGRESS: (("Complete", Status.COMPLETED),),
+    Status.COMPLETED: (("Reopen", Status.TO_DO),),
+}
 
 
 class Board(QWidget):
@@ -42,6 +73,9 @@ class Board(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._pending_drop: tuple[int, Status] | None = None
+        self._pending_position: tuple[int, QPoint] | None = None
+        self._slides: list[QPropertyAnimation] = []
+        self._flying: list[tuple[TaskCard, QLabel]] = []
         self._tasks: list[Task] = []
         self._today = date.today()
         self._open_work: dict[TrackedWork, int] = {}
@@ -75,23 +109,105 @@ class Board(QWidget):
         self._today = today
         self._category_colors = category_colors(categories)
         self.filters.set_categories(categories)
-        self._update_columns()
+        self._update_columns(animated=True)
 
-    def _update_columns(self) -> None:
+    def _update_columns(self, animated: bool = False) -> None:
+        animated = animated and self.isVisible() and motion.is_wanted()
+        before = self._card_positions() if animated else {}
+        self._stop_motion()
         task_filter = self.filters.current_filter()
+        existing = {card.shows: card for column in self.columns.values() for card in column.cards}
         for status, column in self.columns.items():
             in_column = [task for task in self._tasks if task.status == status]
             matching = sorted(filter(task_filter.matches, in_column), key=_sort_key)
-            column.show_cards([self._create_card(task) for task in matching], len(in_column))
+            column.show_cards([self._card_for(task, existing) for task in matching], len(in_column))
+        moved = [
+            card
+            for column in self.columns.values()
+            for card in column.cards
+            if card.task.id in before and before[card.task.id][0] != card.task.status
+        ]
+        if moved:
+            # The new cards get their places only once this method has returned. Nothing
+            # is drawn until then, or the cards would be seen there before they move.
+            self.setUpdatesEnabled(False)
+            QTimer.singleShot(0, self, lambda: self._show_moves(moved, before))
 
-    def _create_card(self, task: Task) -> "TaskCard":
-        card = TaskCard(
-            task,
-            self._today,
-            self._category_colors[task.category],
-            self._open_work.get(task.tracks, 0),
-        )
-        # Handling these requests rebuilds the board and deletes this card.
+    def _card_positions(self) -> dict[int, tuple[Status, QPoint]]:
+        positions = {
+            card.task.id: (card.task.status, card.mapTo(self, QPoint()))
+            for column in self.columns.values()
+            for card in column.cards
+        }
+        if self._pending_position:
+            task_id, position = self._pending_position
+            positions[task_id] = (positions[task_id][0], position)
+        return positions
+
+    def _show_moves(
+        self, moved: list["TaskCard"], before: dict[int, tuple[Status, QPoint]]
+    ) -> None:
+        """Let moved cards fly to their new column, and their neighbours make room."""
+        self.setUpdatesEnabled(True)
+        for card in moved:
+            self.columns[card.task.status].scroll_to(card)
+        for column in self.columns.values():
+            for card in column.cards:
+                if card in moved:
+                    self._fly(card, before[card.task.id][1])
+                elif card.task.id in before and not card.visibleRegion().isEmpty():
+                    start = card.parentWidget().mapFrom(self, before[card.task.id][1])
+                    if start != card.pos():
+                        self._slide(card, start, card.pos())
+
+    def _fly(self, card: "TaskCard", start: QPoint) -> None:
+        picture_of_card = picture(motion.snapshot(card))
+        picture_of_card.setParent(self)
+        picture_of_card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        picture_of_card.resize(card.size())
+        picture_of_card.move(start)
+        picture_of_card.show()
+        self._flying.append((card, picture_of_card))
+        card.hide()  # it keeps its place in the column
+
+        def land() -> None:
+            card.show()
+            picture_of_card.hide()
+            column = self.columns[card.task.status]
+            column.count.flash()
+            area = QRect(card.mapTo(self, card.surface().topLeft()), card.surface().size())
+            motion.pulse(self, area, STATUS_COLORS[card.task.status])
+
+        self._slide(picture_of_card, start, card.mapTo(self, QPoint())).finished.connect(land)
+
+    def _slide(self, widget: QWidget, start: QPoint, end: QPoint) -> QPropertyAnimation:
+        slide = QPropertyAnimation(widget, b"pos", self)
+        slide.setDuration(motion.MOVE_MS)
+        slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        slide.setStartValue(start)
+        slide.setEndValue(end)
+        slide.start()
+        self._slides.append(slide)
+        return slide
+
+    def _stop_motion(self) -> None:
+        for slide in self._slides:
+            slide.stop()
+            slide.deleteLater()
+        for card, picture_of_card in self._flying:
+            card.show()
+            picture_of_card.hide()
+            picture_of_card.deleteLater()
+        self._slides, self._flying = [], []
+
+    def _card_for(self, task: Task, existing: dict[tuple, "TaskCard"]) -> "TaskCard":
+        """Return the card that already shows exactly this, or else a new one."""
+        color = self._category_colors[task.category]
+        shows = (task, self._today, color, self._open_work.get(task.tracks, 0))
+        if shows in existing:
+            return existing[shows]
+        card = TaskCard(*shows)
+        # Handling these requests can replace this card with a new one.
         # Queued connections delay that until the card's own event has finished.
         queued = Qt.ConnectionType.QueuedConnection
         card.open_requested.connect(self.open_requested, queued)
@@ -99,27 +215,31 @@ class Board(QWidget):
         card.drag_finished.connect(self._finish_drop, queued)
         return card
 
-    def _remember_drop(self, task_id: int, status: Status) -> None:
+    def _remember_drop(self, task_id: int, status: Status, position: QPoint) -> None:
         self._pending_drop = (task_id, status)
+        self._pending_position = (task_id, self.sender().mapTo(self, position))
 
     def _finish_drop(self) -> None:
         if self._pending_drop:
             task_id, status = self._pending_drop
             self._pending_drop = None
             self.move_requested.emit(task_id, status)
+            self._pending_position = None
 
 
 class _Column(QFrame):
-    task_dropped = Signal(int, Status)
+    task_dropped = Signal(int, Status, QPoint)  # task ID, new status, where the card was
 
     def __init__(self, status: Status) -> None:
         super().__init__(objectName="column")
         self._status = status
         self.cards: list[TaskCard] = []
+        self._gap: _Gap | None = None
+        self.setProperty("status", status.value)
         self.setAcceptDrops(True)
         self.setMinimumWidth(210)
 
-        self.count = QLabel("0", objectName="count")
+        self.count = _Count(STATUS_COLORS[status])
         heading = QHBoxLayout()
         heading.setContentsMargins(8, 4, 6, 4)
         heading.setSpacing(9)
@@ -130,8 +250,8 @@ class _Column(QFrame):
 
         content = QWidget(objectName="scrollContent")
         self._card_layout = QVBoxLayout(content)
-        self._card_layout.setContentsMargins(4, 4, 4, 4)
-        self._card_layout.setSpacing(10)
+        self._card_layout.setContentsMargins(4, 2, 4, 0)
+        self._card_layout.setSpacing(3)  # besides the room for a shadow below each card
         self._empty = QLabel("No tasks", objectName="secondary")
         self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._card_layout.addWidget(self._empty)
@@ -152,10 +272,12 @@ class _Column(QFrame):
         scroll_bar = self._scroll.verticalScrollBar()
         position = scroll_bar.value()
 
+        self._close_gap()
         for card in self.cards:
             self._card_layout.removeWidget(card)
-            card.hide()
-            card.deleteLater()
+            if card not in cards:
+                card.hide()
+                card.deleteLater()
         self.cards = cards
         for index, card in enumerate(cards):
             self._card_layout.insertWidget(index, card)
@@ -166,25 +288,92 @@ class _Column(QFrame):
         # The scroll range is only known after the new cards are laid out.
         QTimer.singleShot(0, scroll_bar, lambda: scroll_bar.setValue(position))
 
+    def scroll_to(self, card: "TaskCard") -> None:
+        self._scroll.ensureWidgetVisible(card, 0, 8)
+
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasFormat(_TASK_MIME_TYPE):
             event.acceptProposedAction()
             self._highlight(True)
+            card = event.source()
+            if isinstance(card, TaskCard) and card not in self.cards:
+                self._open_gap(card)
 
     def dragLeaveEvent(self, event) -> None:
         self._highlight(False)
+        self._close_gap()
 
     def dropEvent(self, event) -> None:
         self._highlight(False)
         event.acceptProposedAction()
         task_id = int(event.mimeData().data(_TASK_MIME_TYPE).data())
-        self.task_dropped.emit(task_id, self._status)
+        card = event.source()
+        held_at = card.held_at if isinstance(card, TaskCard) else QPoint()
+        self.task_dropped.emit(task_id, self._status, event.position().toPoint() - held_at)
 
     def _highlight(self, on: bool) -> None:
         set_state(self, "dropTarget", on)
 
+    def _open_gap(self, card: "TaskCard") -> None:
+        """Make room where the card will be, which depends on its priority and date."""
+        self._close_gap()
+        index = sum(_sort_key(each.task) < _sort_key(card.task) for each in self.cards)
+        self._gap = _Gap(card.surface().height())
+        self._card_layout.insertWidget(index, self._gap)
+        self._empty.hide()
 
-class TaskCard(QFrame):
+    def _close_gap(self) -> None:
+        if self._gap:
+            self._card_layout.removeWidget(self._gap)
+            self._gap.hide()
+            self._gap.deleteLater()
+            self._gap = None
+            self._empty.setVisible(not self.cards)
+
+
+class _Gap(QFrame):
+    """The place that opens in a column for the card above it."""
+
+    def __init__(self, height: int) -> None:
+        super().__init__(objectName="gap")
+        self.setFixedHeight(4)
+        self._height = motion.Glide(
+            self, 150, start=4, on_step=lambda: self.setFixedHeight(round(self._height.value))
+        )
+        self._full_height = height
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._height.to(self._full_height)
+
+
+class _Count(QLabel):
+    """The number of tasks in a column. It lights up when a card arrives."""
+
+    def __init__(self, color: str) -> None:
+        super().__init__("0", objectName="count")
+        self._color = color
+        self._light = motion.Glide(self, 700)
+
+    def flash(self) -> None:
+        self._light.value = 1.0
+        self._light.target = 1.0
+        self._light.to(0)
+
+    def paintEvent(self, event) -> None:
+        if self._light.value:
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(mix(RAISED, self._color, self._light.value * 0.6))
+            painter.drawRoundedRect(self.rect(), 9, 9)
+            painter.setPen(QColor(CREAM))
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+        else:
+            super().paintEvent(event)
+
+
+class TaskCard(Lifting, ClickableFrame):
     """One task. Click or press Enter to open it; drag or right-click to move it."""
 
     open_requested = Signal(int)
@@ -192,23 +381,28 @@ class TaskCard(QFrame):
     drag_finished = Signal()
 
     def __init__(self, task: Task, today: date, category_color: str, open_work: int = 0) -> None:
-        super().__init__(objectName="card")
+        super().__init__("card")
         self.task = task
+        self.shows = (task, today, category_color, open_work)
+        self.held_at = QPoint()  # where the mouse holds the card while it is dragged
         self._press_position = None
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.activated.connect(lambda: self.open_requested.emit(task.id))
+        policy = self.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.setSizePolicy(policy)
         self.setAccessibleName(f"{task.title}, {task.priority} priority, {task.status}")
 
-        self.setProperty("done", task.status == Status.COMPLETED)
+        done = task.status == Status.COMPLETED
+        self.setProperty("done", done)
 
         labels = QHBoxLayout()
         labels.setSpacing(6)
         labels.addWidget(tag(task.category, category_color))
         labels.addStretch()
-        labels.addWidget(tag(task.priority.value, PRIORITY_COLORS[task.priority]))
+        self._priority = PriorityTag(task.priority)
+        labels.addWidget(self._priority)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 11, 12, 12)
         layout.setSpacing(6)
         layout.addLayout(labels)
         layout.addWidget(plain_label(task.title, "cardTitle", wrap=True))
@@ -232,6 +426,64 @@ class TaskCard(QFrame):
                 _detail("repeat", MUTED, plain_label(text, "cardDetail", wrap=True))
             )
 
+        self.actions: QWidget | None = None  # created when first needed
+        accent = MINT if done else PRIORITY_COLORS[task.priority]
+        self.set_surface(accent, RAISED, (12, 11, 12, 12))
+
+    def _create_actions(self) -> None:
+        # Takes the place of the priority, so that the title stays readable. The card
+        # still shows the priority as its colour.
+        self.actions = QWidget(self)
+        layout = QHBoxLayout(self.actions)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+        previous = self
+        for text, status in _ACTIONS[self.task.status]:
+            action = FadingButton(text, "cardAction")
+            action.setAccessibleName(f"{text} {self.task.title}")
+            action.setCursor(Qt.CursorShape.PointingHandCursor)
+            action.clicked.connect(
+                lambda _, status=status: self.move_requested.emit(self.task.id, status)
+            )
+            action.installEventFilter(self)
+            layout.addWidget(action)
+            QWidget.setTabOrder(previous, action)  # the Tab key goes from the card to these
+            previous = action
+        self.actions.adjustSize()
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.FocusOut:
+            self.update_lift()
+        return super().eventFilter(watched, event)
+
+    def is_active(self) -> bool:
+        focused = QApplication.focusWidget()
+        return super().is_active() or (focused is not None and self.isAncestorOf(focused))
+
+    def leaveEvent(self, event) -> None:
+        self.update_lift()
+
+    def _show_lift(self) -> None:
+        super()._show_lift()
+        self._show_actions(self._lift.target > 0)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_actions()
+
+    def _show_actions(self, shown: bool) -> None:
+        if shown and not self.actions:
+            self._create_actions()
+        if self.actions:
+            self.actions.setVisible(shown)
+            self._priority.setVisible(not shown)
+            self._place_actions()
+
+    def _place_actions(self) -> None:
+        if self.actions:
+            surface = self.surface()
+            self.actions.move(surface.right() - self.actions.width() - 7, surface.top() + 7)
+
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._press_position = event.position().toPoint()
@@ -247,22 +499,23 @@ class TaskCard(QFrame):
         data.setData(_TASK_MIME_TYPE, str(self.task.id).encode())
         drag = QDrag(self)
         drag.setMimeData(data)
-        drag.setPixmap(self.grab())
-        drag.setHotSpot(self._press_position)
+        self._show_actions(False)
+        image, offset = _picked_up(motion.snapshot(self))
+        drag.setPixmap(image)
+        drag.setHotSpot(self._press_position + offset)
+        self.held_at = self._press_position
         self._press_position = None
+        faded = QGraphicsOpacityEffect(self)
+        faded.setOpacity(0.35)
+        self.setGraphicsEffect(faded)
         drag.exec(Qt.DropAction.MoveAction)
+        self.setGraphicsEffect(None)
         self.drag_finished.emit()
 
     def mouseReleaseEvent(self, event) -> None:
         if self._press_position is not None and event.button() == Qt.MouseButton.LeftButton:
             self._press_position = None
             self.open_requested.emit(self.task.id)
-
-    def keyPressEvent(self, event) -> None:
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.open_requested.emit(self.task.id)
-        else:
-            super().keyPressEvent(event)
 
     def contextMenuEvent(self, event) -> None:
         self.create_menu().exec(event.globalPos())
@@ -278,6 +531,33 @@ class TaskCard(QFrame):
                     lambda status=status: self.move_requested.emit(self.task.id, status),
                 )
         return menu
+
+
+def _picked_up(card: QPixmap) -> tuple[QPixmap, QPoint]:
+    """Return a picture of a card tilted above its shadow, and where the card is in it."""
+    margin = 16
+    size = card.deviceIndependentSize().toSize()
+    ratio = card.devicePixelRatio()
+    image = QPixmap((size.grownBy(QMargins(margin, margin, margin, margin))) * ratio)
+    image.setDevicePixelRatio(ratio)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHints(
+        QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+    )
+    middle = QPoint(margin + size.width() // 2, margin + size.height() // 2)
+    painter.setTransform(
+        QTransform().translate(middle.x(), middle.y()).rotate(2).translate(-middle.x(), -middle.y())
+    )
+    area = QRect(QPoint(margin, margin), size)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(0, 0, 0, 16))
+    for spread in range(8):
+        painter.drawRoundedRect(area.adjusted(spread, 6 + spread, -spread, spread), 12, 12)
+    painter.setOpacity(0.94)
+    painter.drawPixmap(area.topLeft(), card)
+    painter.end()
+    return image, QPoint(margin, margin)
 
 
 def _detail(icon_name: str, color: str, label: QLabel) -> QHBoxLayout:

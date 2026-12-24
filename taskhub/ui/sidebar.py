@@ -1,13 +1,12 @@
 """The sidebar: the product's name, the pages and the lists that tasks draw on."""
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -15,17 +14,25 @@ from PySide6.QtWidgets import (
 
 from taskhub import APP_NAME, __version__
 from taskhub.config import logo_path
+from taskhub.ui import motion
 from taskhub.ui.icon import draw_icon
 from taskhub.ui.icons import icon
 from taskhub.ui.theme import INK, MUTED
-from taskhub.ui.widgets import picture, set_state
+from taskhub.ui.widgets import FadingButton, picture, set_state
 
 _WIDTH = 216
 _COMPACT_WIDTH = 72
 _MARK_SIZE = 40
 _LOGO_SIZE = QSize(150, 24)  # the most space a company logo can take up
 
-_PAGES = (("Dashboard", "grid"), ("Board", "columns"), ("Team", "users"), ("Escalations", "flag"))
+_PAGES = (
+    ("Dashboard", "grid"),
+    ("Board", "columns"),
+    ("Team", "users"),
+    ("Coaching", "chat"),
+    ("Escalations", "flag"),
+    ("Important Links", "link"),
+)
 
 
 class Sidebar(QFrame):
@@ -43,9 +50,19 @@ class Sidebar(QFrame):
         for index, (name, icon_name) in enumerate(_PAGES):
             button = _NavButton(name, icon_name)
             button.setCheckable(True)
+            button.installEventFilter(self)
             self.page_buttons.addButton(button, index)
             self._buttons.append(button)
+        # Lies behind the buttons and slides to the current page.
+        self._marker = QFrame(self, objectName="navMarker")
+        self._marker.lower()
+        self._slide = QPropertyAnimation(self._marker, b"geometry", self)
+        self._slide.setDuration(motion.MOVE_MS)
+        curve = QEasingCurve(QEasingCurve.Type.OutBack)
+        curve.setOvershoot(0.9)
+        self._slide.setEasingCurve(curve)
         self.page_buttons.button(0).setChecked(True)
+        self.page_buttons.idToggled.connect(self._move_marker)
         self.page_buttons.idClicked.connect(self.page_selected)
 
         categories_button = _NavButton("Categories", "tag")
@@ -96,9 +113,28 @@ class Sidebar(QFrame):
         version.setContentsMargins(12, 0, 0, 0)
         layout.addWidget(version)
 
-    def show_open_work(self, team: int, escalations: int) -> None:
-        self._buttons[2].show_count(team)
-        self._buttons[3].show_count(escalations)
+    def eventFilter(self, watched, event) -> bool:
+        # The layout has placed the current page's button, so the marker belongs there.
+        if event.type() in (QEvent.Type.Move, QEvent.Type.Resize) and watched.isChecked():
+            self._slide.stop()
+            self._marker.setGeometry(watched.geometry())
+        return super().eventFilter(watched, event)
+
+    def _move_marker(self, index: int, checked: bool) -> None:
+        if not checked:
+            return
+        target = self.page_buttons.button(index).geometry()
+        self._slide.stop()
+        if self.isVisible() and motion.is_wanted():
+            self._slide.setStartValue(self._marker.geometry())
+            self._slide.setEndValue(target)
+            self._slide.start()
+        else:
+            self._marker.setGeometry(target)
+
+    def show_open_work(self, team: int, coaching: int, escalations: int) -> None:
+        for button, count in zip(self._buttons[2:5], (team, coaching, escalations), strict=True):
+            button.show_count(count)
 
     def set_compact(self, compact: bool) -> None:
         """Show only icons, to leave more room for the page."""
@@ -112,11 +148,11 @@ class Sidebar(QFrame):
             button.set_compact(compact)
 
 
-class _NavButton(QPushButton):
+class _NavButton(FadingButton):
     """A sidebar entry, optionally with the number of items that need attention."""
 
     def __init__(self, name: str, icon_name: str) -> None:
-        super().__init__(objectName="navButton")
+        super().__init__(name="navButton")
         self._name = name
         self._count = 0
         self._compact = False

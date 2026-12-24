@@ -15,8 +15,10 @@ from taskhub import APP_NAME, __version__, single_instance
 from taskhub.config import DATABASE_FILENAME, data_directory, database_path
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
+from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.connection import open_database
 from taskhub.database.escalation_repository import EscalationRepository
+from taskhub.database.link_repository import LinkRepository
 from taskhub.database.migrations import DatabaseVersionError
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
@@ -90,7 +92,9 @@ def _create_window(connection: sqlite3.Connection) -> MainWindow:
         CategoryRepository(connection),
         CalendarRepository(connection),
         TeamRepository(connection),
+        CoachingRepository(connection),
         EscalationRepository(connection),
+        LinkRepository(connection),
     )
 
 

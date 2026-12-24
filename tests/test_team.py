@@ -185,6 +185,9 @@ def test_upgrading_the_previous_version_links_the_starter_tasks(db_path, monkeyp
     assert tracked == {
         "Renamed": TrackedWork.PTO_REVIEW,
         "Validate time corrections": TrackedWork.TIME_CORRECTIONS,
+        "Performance Check-In & Coaching": TrackedWork.COACHING_SESSIONS,
+        "Prepare coaching discussion notes": TrackedWork.COACHING_NOTES,
+        "Complete coaching logs and action plans": TrackedWork.COACHING_LOGS,
         "Address client escalations": TrackedWork.ESCALATIONS,
     }
     assert len(list(db_path.parent.glob("taskhub-backup-v5-*.db"))) == 1

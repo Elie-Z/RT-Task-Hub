@@ -1,8 +1,8 @@
 # RTEM Task Hub
 
 A Windows desktop application that helps an RT Engagement Manager run the day:
-tasks, team time off, time corrections, client escalations and a week calendar in
-one place. It is made for one person on one computer, needs no account, and keeps
+tasks, team time off, time corrections, coaching, client escalations, important links
+and a week calendar in one place. It is made for one person on one computer, needs no account, and keeps
 all data on that computer.
 
 ![Dashboard with the week calendar](docs/screenshots/dashboard.png)
@@ -39,14 +39,15 @@ To verify a download, compare the result of this PowerShell command with
 `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\RTEM-Task-Hub-Setup-1.1.0.exe -Algorithm SHA256
+Get-FileHash .\RTEM-Task-Hub-Setup-1.2.0.exe -Algorithm SHA256
 ```
 
 ## What it does
 
 - **Dashboard:** total, in-progress, completed and overdue tasks, overall and
   per-category progress, and the open tasks that come next.
-- **Week calendar:** events, task due dates, approved PTO and escalations due.
+- **Week calendar:** events, task due dates, approved PTO, coaching sessions, and the
+  escalations and coaching actions that are due.
 - **Reminders:** a bar in the window and a Windows notification. The application
   must be running (minimized is fine). A reminder missed while it was closed is
   shown at the next start if the event is not over.
@@ -58,22 +59,33 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.1.0.exe -Algorithm SHA256
   week or month. Each completion is recorded, and whether it was late.
 - **Team:** the RT list, PTO requests (review, approve, mark as plotted) and time
   corrections (validate or reject).
+- **Coaching:** check-ins and coaching sessions with each RT, with discussion notes
+  before, a log after, and an action plan with due dates.
 - **Escalations:** client, issue, next step, due date and status.
+- **Important Links:** a library of web addresses of work documents in four categories,
+  with search. It stores only the address and opens it in the default browser; it never
+  visits or downloads the document.
 - **Categories:** add and rename.
+- **Motion:** short animations show what has changed. They follow the Windows setting
+  "Show animations in Windows".
 
-| Board | Team | Escalations |
+| Board | Team | Coaching |
 |---|---|---|
-| ![Board](docs/screenshots/board.png) | ![Team page](docs/screenshots/team.png) | ![Escalations page](docs/screenshots/escalations.png) |
+| ![Board](docs/screenshots/board.png) | ![Team page](docs/screenshots/team.png) | ![Coaching page](docs/screenshots/coaching.png) |
+
+| Escalations | Important Links |
+|---|---|
+| ![Escalations page](docs/screenshots/escalations.png) | ![Important Links page](docs/screenshots/links.png) |
 
 The names in these pictures are invented.
 
 ## Status and roadmap
 
-Version 1.0 is the first stable release. Everything listed above is available.
+Version 1.0 was the first stable release, 1.1 brought the current design, and 1.2 added
+coaching, important links and a livelier interface. Everything listed above is available.
 
 **Planned, not available yet:**
 
-- Coaching logs and action plans
 - RT attendance and productivity
 - HubSpot ticket management
 - Five daily meeting slots with notes and completion tracking
@@ -126,10 +138,11 @@ computer.
 **Restore:** close the application, rename the current `taskhub.db` to keep it, then
 copy the backup into the folder as `taskhub.db`.
 
-**Privacy:** the database is not encrypted, and it can contain staff records and
-private calendar links. Protect the Windows account and any backups. The application
-uses the internet only to check for updates on GitHub and to read the calendars you
-connect; it sends no data about you or your tasks.
+**Privacy:** the database is not encrypted, and it can contain staff records, coaching
+notes, private calendar links and the addresses of internal documents. Protect the
+Windows account and any backups. The application uses the internet only to check for
+updates on GitHub and to read the calendars you connect; it sends no data about you or
+your tasks.
 
 ## Development
 
@@ -195,7 +208,7 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
    the next time they open the application, so publish only what has been tested:
 
    ```powershell
-   gh release create v1.1.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.1.0" --notes "What is new"
+   gh release create v1.2.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.2.0" --notes "What is new"
    ```
 
 Keep the `--self-check` option, the file names and the ZIP layout as they are:

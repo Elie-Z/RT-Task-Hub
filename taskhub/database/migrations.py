@@ -11,6 +11,7 @@ remove one that has been released: existing databases have already run it.
 import sqlite3
 from datetime import UTC, datetime
 
+from taskhub.core.links import LINK_CATEGORIES
 from taskhub.core.starter_catalog import STARTER_CATEGORIES, STARTER_TASKS
 from taskhub.database.transaction import transaction
 
@@ -211,6 +212,70 @@ def _add_escalations(connection: sqlite3.Connection) -> None:
     connection.execute("UPDATE tasks SET tracks = 'escalations' WHERE id = 8")
 
 
+def _add_links(connection: sqlite3.Connection) -> None:
+    # Separate from the task categories, which the user can rename and extend.
+    connection.execute(
+        """
+        CREATE TABLE link_categories (
+            id         INTEGER PRIMARY KEY,
+            name       TEXT    NOT NULL UNIQUE,
+            sort_order INTEGER NOT NULL
+        )
+        """
+    )
+    connection.executemany(
+        "INSERT INTO link_categories (name, sort_order) VALUES (?, ?)",
+        [(name, position) for position, name in enumerate(LINK_CATEGORIES, start=1)],
+    )
+    connection.execute(
+        """
+        CREATE TABLE links (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            title       TEXT    NOT NULL CHECK (trim(title) <> ''),
+            url         TEXT    NOT NULL CHECK (trim(url) <> ''),
+            category_id INTEGER NOT NULL REFERENCES link_categories (id),
+            notes       TEXT,
+            created_at  TEXT    NOT NULL,
+            updated_at  TEXT    NOT NULL
+        )
+        """
+    )
+
+
+def _add_coaching(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE coaching_sessions (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_id   INTEGER NOT NULL REFERENCES team_members (id),
+            day         TEXT    NOT NULL,
+            type        TEXT    NOT NULL CHECK (type IN ('Performance check-in', 'Coaching')),
+            preparation TEXT,
+            log         TEXT
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE coaching_actions (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL REFERENCES coaching_sessions (id) ON DELETE CASCADE,
+            text       TEXT    NOT NULL CHECK (trim(text) <> ''),
+            due_date   TEXT    NOT NULL,
+            done       INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX coaching_actions_by_session ON coaching_actions (session_id)"
+    )
+    # As in _add_team: these starter tasks always have these IDs.
+    connection.executemany(
+        "UPDATE tasks SET tracks = ? WHERE id = ?",
+        [("coaching_sessions", 4), ("coaching_notes", 6), ("coaching_logs", 7)],
+    )
+
+
 MIGRATIONS = (
     _create_initial_schema,
     _insert_starter_data,
@@ -219,6 +284,8 @@ MIGRATIONS = (
     _add_calendar,
     _add_team,
     _add_escalations,
+    _add_links,
+    _add_coaching,
 )
 
 

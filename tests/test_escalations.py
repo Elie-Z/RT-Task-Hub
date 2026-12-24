@@ -37,7 +37,7 @@ def escalations(connection):
 def window(app, connection):  # noqa: F811
     window = create_window(connection)
     window.show()
-    window.page_buttons.button(3).click()
+    window.page_buttons.button(4).click()
     yield window
     window.close()
     window.deleteLater()

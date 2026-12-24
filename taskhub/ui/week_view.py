@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from taskhub.core.coaching import CoachingSession, SessionStatus
 from taskhub.core.escalations import Escalation
 from taskhub.core.events import CalendarEvent, start_of_week
 from taskhub.core.models import Status, Task
@@ -33,6 +34,7 @@ class WeekView(QFrame):
     task_requested = Signal(int)  # task ID
     pto_requested = Signal(object)  # PtoRequest
     escalation_requested = Signal(object)  # Escalation
+    coaching_requested = Signal(object)  # CoachingSession
     calendars_requested = Signal()
 
     def __init__(self, today: date) -> None:
@@ -89,6 +91,7 @@ class WeekView(QFrame):
         time_off: list[PtoRequest],
         tasks: list[Task],
         escalations: list[Escalation],
+        sessions: list[CoachingSession],
         today: date,
     ) -> None:
         self._today = today
@@ -103,7 +106,8 @@ class WeekView(QFrame):
         layout.setSpacing(8)
         for offset in range(7):
             day = self.first_day + timedelta(days=offset)
-            layout.addWidget(self._create_day(day, events, time_off, tasks, escalations), stretch=1)
+            frame = self._create_day(day, events, time_off, tasks, escalations, sessions)
+            layout.addWidget(frame, stretch=1)
         self._layout.replaceWidget(self._days, days)
         self._days.hide()
         self._days.deleteLater()
@@ -136,6 +140,7 @@ class WeekView(QFrame):
         time_off: list[PtoRequest],
         tasks: list[Task],
         escalations: list[Escalation],
+        sessions: list[CoachingSession],
     ) -> QFrame:
         frame = QFrame(objectName="day")
         frame.setProperty("today", day == self._today)
@@ -202,8 +207,32 @@ class WeekView(QFrame):
                     lambda escalation=escalation: self.escalation_requested.emit(escalation),
                 )
                 layout.addWidget(item)
+        for item, session in self._coaching_items(day, sessions):
+            self._forward(item, lambda session=session: self.coaching_requested.emit(session))
+            layout.addWidget(item)
         layout.addStretch()
         return frame
+
+    def _coaching_items(
+        self, day: date, sessions: list[CoachingSession]
+    ) -> list[tuple["_Item", CoachingSession]]:
+        """Create the day's sessions and the open actions that are due."""
+        items = []
+        for session in sessions:
+            if session.day == day:
+                logged = session.status(self._today) == SessionStatus.LOGGED
+                detail = f"{session.type}, logged" if logged else session.type.value
+                items.append((_Item(session.member.name, detail, "event"), session))
+            for action in session.actions:
+                if action.due_date == day and not action.done:
+                    overdue = action.is_overdue(self._today)
+                    item = _Item(
+                        f"{session.member.name}: {action.text}",
+                        "Action overdue" if overdue else "Action due",
+                        "overdue" if overdue else "task",
+                    )
+                    items.append((item, session))
+        return items
 
     @staticmethod
     def _forward(item: "_Item", action) -> None:
@@ -212,7 +241,7 @@ class WeekView(QFrame):
 
 
 class _Item(ClickableFrame):
-    """One event, absence, task or escalation. Click or press Enter to open it."""
+    """One event, absence, session or thing that is due. Click or press Enter to open it."""
 
     def __init__(self, title: str, detail: str, kind: str) -> None:
         super().__init__("item")

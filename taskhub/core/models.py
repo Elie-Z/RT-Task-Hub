@@ -24,6 +24,9 @@ class TrackedWork(StrEnum):
     PTO_PLOTTING = "pto_plotting"
     TIME_CORRECTIONS = "time_corrections"
     ESCALATIONS = "escalations"
+    COACHING_SESSIONS = "coaching_sessions"
+    COACHING_NOTES = "coaching_notes"
+    COACHING_LOGS = "coaching_logs"
 
 
 class Repeat(StrEnum):

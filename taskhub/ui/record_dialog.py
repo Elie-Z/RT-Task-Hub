@@ -22,9 +22,17 @@ class RecordDialog(QDialog):
     `value()` if the dialog was accepted.
     """
 
-    def __init__(self, parent: QWidget, noun: str, icon_name: str, is_new: bool) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        noun: str,
+        icon_name: str,
+        is_new: bool,
+        deleted_with_it: str = "",
+    ) -> None:
         super().__init__(parent)
         self._noun = noun
+        self._deleted_with_it = deleted_with_it
         self.delete_confirmed = False
         self.setWindowTitle(f"New {noun}" if is_new else f"Edit {noun}")
         self.setMinimumWidth(520)
@@ -52,7 +60,7 @@ class RecordDialog(QDialog):
         answer = QMessageBox.question(
             self,
             f"Delete {self._noun}",
-            f"Delete this {self._noun}? This cannot be undone.",
+            f"Delete this {self._noun}{self._deleted_with_it}? This cannot be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )

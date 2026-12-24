@@ -17,26 +17,34 @@ from PySide6.QtWidgets import (
 )
 
 from taskhub import APP_NAME
+from taskhub.core.coaching import count_open_coaching
 from taskhub.core.events import CalendarEvent
 from taskhub.core.models import Status, TrackedWork
 from taskhub.core.team import Decision
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
+from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.escalation_repository import EscalationRepository
+from taskhub.database.link_repository import LinkRepository
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui.board import Board
 from taskhub.ui.calendar_sync import CalendarSync
 from taskhub.ui.calendars_dialog import CalendarsDialog
 from taskhub.ui.category_dialog import CategoryDialog
+from taskhub.ui.coaching_page import CoachingPage
 from taskhub.ui.dashboard import Dashboard
 from taskhub.ui.escalations_page import EscalationsPage
 from taskhub.ui.event_dialog import EventDialog
 from taskhub.ui.formatting import describe_sync, event_time_on, format_date
+from taskhub.ui.icons import icon
+from taskhub.ui.links_page import LinksPage
+from taskhub.ui.motion import change_page
 from taskhub.ui.reminders import ReminderBar
 from taskhub.ui.sidebar import Sidebar
 from taskhub.ui.task_dialog import TaskDialog
 from taskhub.ui.team_page import TeamPage
+from taskhub.ui.theme import CREAM, INK, NAVY
 from taskhub.ui.widgets import button
 
 _DAY_CHECK_INTERVAL_MS = 60_000
@@ -52,13 +60,16 @@ class MainWindow(QMainWindow):
         categories: CategoryRepository,
         calendars: CalendarRepository,
         team: TeamRepository,
+        coaching: CoachingRepository,
         escalations: EscalationRepository,
+        links: LinkRepository,
     ) -> None:
         super().__init__()
         self._tasks = tasks
         self._categories = categories
         self._calendars = calendars
         self._team = team
+        self._coaching = coaching
         self._escalations = escalations
         self._today = date.today()
         self.setWindowTitle(APP_NAME)
@@ -70,6 +81,9 @@ class MainWindow(QMainWindow):
 
         self.dashboard = Dashboard(self._today)
         self.dashboard.task_requested.connect(self.edit_task)
+        self.dashboard.complete_requested.connect(
+            lambda task_id: self.move_task(task_id, Status.COMPLETED)
+        )
         week = self.dashboard.week
         week.week_changed.connect(self.refresh_week)
         week.add_requested.connect(self.create_event)
@@ -82,12 +96,23 @@ class MainWindow(QMainWindow):
         self.team_page = TeamPage(team, self._today)
         self.team_page.changed.connect(self.refresh)
         week.pto_requested.connect(self.team_page.open_pto)
+        self.coaching_page = CoachingPage(coaching, team, self._today)
+        self.coaching_page.changed.connect(self.refresh)
+        week.coaching_requested.connect(self.coaching_page.open)
         self.escalations_page = EscalationsPage(escalations, self._today)
         self.escalations_page.changed.connect(self.refresh)
         week.escalation_requested.connect(self.escalations_page.open)
+        self.links_page = LinksPage(links, self._today)
 
         self.pages = QStackedWidget()
-        for page in (self.dashboard, self.board, self.team_page, self.escalations_page):
+        for page in (
+            self.dashboard,
+            self.board,
+            self.team_page,
+            self.coaching_page,
+            self.escalations_page,
+            self.links_page,
+        ):
             self.pages.addWidget(page)
         self.sidebar = Sidebar()
         self.sidebar.categories_requested.connect(self.manage_categories)
@@ -109,7 +134,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(container)
         container.setFocus()  # otherwise the first page's button starts with a focus frame
 
-        QShortcut(QKeySequence(QKeySequence.StandardKey.Find), self, self.search_tasks)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Find), self, self.search)
 
         self._start_day()
 
@@ -139,42 +164,54 @@ class MainWindow(QMainWindow):
         titles.addWidget(self.page_title)
         titles.addWidget(self.page_subtitle)
 
-        new_task_button = button("New task", "plus", "primary")
-        new_task_button.setShortcut(QKeySequence(QKeySequence.StandardKey.New))
-        new_task_button.setToolTip("Create a task (Ctrl+N)")
-        new_task_button.clicked.connect(self.create_task)
+        self.new_task_button = button("New task", "plus", "primary")
+        self.new_task_button.setShortcut(QKeySequence(QKeySequence.StandardKey.New))
+        self.new_task_button.setToolTip("Create a task (Ctrl+N)")
+        self.new_task_button.clicked.connect(self.create_task)
 
         header = QHBoxLayout()
         header.setContentsMargins(24, 20, 24, 16)
         header.addLayout(titles, stretch=1)
-        header.addWidget(new_task_button)
+        header.addWidget(self.new_task_button)
         return header
 
     def _show_page(self, index: int) -> None:
-        self.pages.setCurrentIndex(index)
+        if index != self.pages.currentIndex():
+            change_page(self.pages, lambda: self.pages.setCurrentIndex(index), NAVY)
         today = f"{self._today:%A} {self._today.day} {self._today:%B %Y}"
         title, subtitle = (
             ("Dashboard", f"{APP_NAME}  ·  {today}"),
             ("Task board", "Drag a card to change its status, or click it to open it"),
             ("Team", "PTO requests and time corrections"),
+            ("Coaching", "Check-ins, coaching logs and action plans"),
             ("Escalations", "Client issues and their next steps"),
+            ("Important Links", "Process documents and resources, one click away"),
         )[index]
         self.page_title.setText(title)
         self.page_subtitle.setText(subtitle)
+        # The links page has a main action of its own, and only one should stand out.
+        is_main_action = index != self.pages.indexOf(self.links_page)
+        self.new_task_button.setObjectName("primary" if is_main_action else "")
+        self.new_task_button.setIcon(icon("plus", INK if is_main_action else CREAM))
+        self.new_task_button.style().polish(self.new_task_button)
 
     def refresh(self) -> None:
         """Show what is currently stored."""
         tasks = self._tasks.list_tasks()
         categories = self._categories.list_names()
         self.dashboard.show_tasks(tasks, categories, self._today)
-        open_work = self._team.count_open_work()
-        open_work[TrackedWork.ESCALATIONS] = sum(
-            not escalation.is_resolved for escalation in self._escalations.list_all()
-        )
+        team_work = self._team.count_open_work()
+        coaching_work = count_open_coaching(self._coaching.list_all(), self._today)
+        escalations = sum(not e.is_resolved for e in self._escalations.list_all())
+        open_work = team_work | coaching_work | {TrackedWork.ESCALATIONS: escalations}
         self.board.show_tasks(tasks, categories, open_work, self._today)
-        escalations = open_work.pop(TrackedWork.ESCALATIONS)
-        self.sidebar.show_open_work(team=sum(open_work.values()), escalations=escalations)
+        self.sidebar.show_open_work(
+            team=sum(team_work.values()),
+            coaching=coaching_work[TrackedWork.COACHING_LOGS],
+            escalations=escalations,
+        )
         self.team_page.refresh(self._today)
+        self.coaching_page.refresh(self._today)
         self.escalations_page.refresh(self._today)
         self.refresh_week()
 
@@ -187,6 +224,7 @@ class MainWindow(QMainWindow):
             time_off,
             self._tasks.list_tasks(),
             self._escalations.list_all(),
+            self._coaching.list_all(),
             self._today,
         )
         week.show_sync_status(
@@ -196,8 +234,12 @@ class MainWindow(QMainWindow):
             )
         )
 
-    def search_tasks(self) -> None:
-        """Go to the board's search box."""
+    def search(self) -> None:
+        """Go to the search box of the links page if it is open, or else the board's."""
+        if self.pages.currentWidget() is self.links_page:
+            self.links_page.search.setFocus()
+            self.links_page.search.selectAll()
+            return
         self.page_buttons.button(self.pages.indexOf(self.board)).click()
         self.board.filters.search.setFocus()
         self.board.filters.search.selectAll()
@@ -299,4 +341,5 @@ class MainWindow(QMainWindow):
             week.go_to(self._today)
         self._show_page(self.pages.currentIndex())  # its heading can include the date
         self._tasks.reopen_repeating_tasks(self._today)
+        self.links_page.refresh(self._today)
         self.refresh()

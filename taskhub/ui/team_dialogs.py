@@ -38,7 +38,7 @@ class PtoDialog(RecordDialog):
         self._all_requests = all_requests
         self._today = today
 
-        self.member = _member_choice(members, request.member if request else None)
+        self.member = member_choice(members, request.member if request else None)
         self.type = enum_choice(PtoType)
         self.first_day = date_edit(request.first_day if request else today)
         self.last_day = date_edit(request.last_day if request else today)
@@ -67,7 +67,7 @@ class PtoDialog(RecordDialog):
 
     def value(self) -> PtoRequest:
         return PtoRequest(
-            member=_selected_member(self.member),
+            member=selected_member(self.member),
             first_day=self.first_day.date().toPython(),
             last_day=self.last_day.date().toPython(),
             type=PtoType(self.type.currentText()),
@@ -110,7 +110,7 @@ class CorrectionDialog(RecordDialog):
         super().__init__(parent, "time correction", "clock", is_new=correction is None)
         self._id = correction.id if correction else None
 
-        self.member = _member_choice(members, correction.member if correction else None)
+        self.member = member_choice(members, correction.member if correction else None)
         self.day = date_edit(correction.day if correction else today)
         self.has_recorded_start = QCheckBox("In")
         self.has_recorded_end = QCheckBox("Out")
@@ -148,7 +148,7 @@ class CorrectionDialog(RecordDialog):
 
     def value(self) -> TimeCorrection:
         return TimeCorrection(
-            member=_selected_member(self.member),
+            member=selected_member(self.member),
             day=self.day.date().toPython(),
             recorded_start=(
                 _time_of(self.recorded_start) if self.has_recorded_start.isChecked() else None
@@ -178,7 +178,7 @@ class CorrectionDialog(RecordDialog):
         self.reason.setPlainText(correction.reason or "")
 
 
-def _member_choice(members: list[TeamMember], selected: TeamMember | None) -> QComboBox:
+def member_choice(members: list[TeamMember], selected: TeamMember | None) -> QComboBox:
     combo = QComboBox()
     # Someone who has left the team still belongs on their own records.
     if selected and selected not in members:
@@ -190,7 +190,7 @@ def _member_choice(members: list[TeamMember], selected: TeamMember | None) -> QC
     return combo
 
 
-def _selected_member(combo: QComboBox) -> TeamMember:
+def selected_member(combo: QComboBox) -> TeamMember:
     return TeamMember(combo.currentData(), combo.currentText())
 
 

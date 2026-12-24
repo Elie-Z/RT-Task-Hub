@@ -61,6 +61,16 @@ def tint(color: str, opacity: float = 0.14) -> str:
     return f"rgba({parsed.red()}, {parsed.green()}, {parsed.blue()}, {round(opacity * 255)})"
 
 
+def mix(first: str, second: str, amount: float) -> QColor:
+    """Return the colour that is `amount` (0 to 1) of the way from the first to the second."""
+    a, b = QColor(first), QColor(second)
+    return QColor.fromRgbF(
+        a.redF() + (b.redF() - a.redF()) * amount,
+        a.greenF() + (b.greenF() - a.greenF()) * amount,
+        a.blueF() + (b.blueF() - a.blueF()) * amount,
+    )
+
+
 def apply_theme(app: QApplication) -> None:
     app.setStyle("Fusion")
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)  # also makes title bars dark
@@ -125,8 +135,9 @@ QToolTip { background: $raised; color: $cream; border: 1px solid $line; padding:
     background: transparent; border: 2px solid transparent; border-radius: 9px;
     color: $muted; font-weight: 600; padding: 9px 11px; text-align: left;
 }
-#navButton:hover { background: $surface; color: $cream; }
-#navButton:checked { background: $yellow; color: $ink; }
+#navButton:hover { background: $surface; color: $cream; padding: 9px 9px 9px 13px; }
+#navButton:checked { background: transparent; color: $ink; padding: 9px 11px; }
+#navMarker { background: $yellow; border-radius: 9px; }
 #navButton:focus { border-color: $cream; }
 #navBadge {
     background: $raised; border-radius: 8px; color: $cream; font-size: 8pt;
@@ -140,7 +151,7 @@ QPushButton {
     font-weight: 600; min-height: 18px; padding: 7px 14px;
 }
 QPushButton:hover { background: $hover; border-color: #3D5B6F; }
-QPushButton:pressed { background: $navy; }
+QPushButton:pressed { background: $navy; padding: 8px 14px 6px 14px; }
 QPushButton:focus { border: 2px solid $sky; padding: 6px 13px; }
 QPushButton:disabled { background: transparent; border-color: $line; color: #73899A; }
 QPushButton#primary { background: $yellow; border-color: $yellow; color: $ink; }
@@ -153,7 +164,19 @@ QPushButton#danger:hover { background: $coral_tint; }
 QPushButton#danger:focus { border-color: $coral; }
 QPushButton#danger:disabled { border-color: $line; color: #73899A; }
 QPushButton#arrow { min-width: 18px; padding: 7px 6px; }
+QPushButton#arrow:pressed { padding: 8px 6px 6px 6px; }
 QPushButton#arrow:focus { padding: 6px 5px; }
+QPushButton#cardAction {
+    background: $navy; border-color: #557489; border-radius: 7px; font-size: 9pt;
+    min-height: 16px; padding: 3px 9px;
+}
+QPushButton#cardAction:hover { background: $hover; border-color: $yellow; }
+QPushButton#cardAction:focus { border: 1px solid $yellow; }
+QPushButton#tick {
+    background: $navy; border-radius: 13px; min-height: 24px; max-height: 24px;
+    min-width: 24px; max-width: 24px; padding: 0;
+}
+QPushButton#tick:hover, QPushButton#tick:focus { border: 1px solid $mint; }
 
 /* Fields */
 QLineEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {
@@ -222,7 +245,6 @@ QCheckBox:focus { color: $yellow; }
 /* Panels and dashboard */
 #panel { background: $surface; border: 1px solid #1F3646; border-radius: 14px; }
 #row { background: transparent; border: 1px solid transparent; border-radius: 8px; }
-#row:hover { background: $raised; }
 #row:focus { border-color: $yellow; }
 #rowTitle { font-weight: 600; }
 #due { color: $muted; font-size: 9pt; }
@@ -244,7 +266,7 @@ QCheckBox:focus { color: $yellow; }
 #item[kind="external"] { border-left-color: $violet; }
 #item[kind="pto"] { border-left-color: $mint; }
 #item[kind="overdue"] { border-left-color: $coral; }
-#item:hover, #item:focus { background: $hover; }
+#item:focus { background: $hover; }
 #itemTitle { font-size: 9pt; }
 #itemDetail { color: $muted; font-size: 8pt; }
 #item[kind="overdue"] #itemDetail { color: $coral; }
@@ -256,20 +278,25 @@ QCheckBox:focus { color: $yellow; }
 
 /* Board */
 #column { background: $surface; border: 1px solid #1F3646; border-radius: 14px; }
-#column[dropTarget="true"] { background: #1C3546; border-color: $yellow; }
+#column[dropTarget="true"] { background: #1C3546; }
+#column[dropTarget="true"][status="To Do"] { border-color: $sky; }
+#column[dropTarget="true"][status="In Progress"] { border-color: $yellow; }
+#column[dropTarget="true"][status="Completed"] { border-color: $mint; }
+#gap { background: transparent; border: 2px dashed #557489; border-radius: 10px; }
 #count {
     background: $raised; border-radius: 9px; color: $cream; font-size: 9pt; font-weight: 700;
     padding: 1px 8px;
 }
-#card { background: $raised; border: 1px solid $line; border-radius: 10px; }
-#card:hover { background: #243E50; border-color: #557489; }
-#card:focus { border-color: $yellow; }
+/* Cards, figures and link categories draw their own surface; see Lifting in widgets.py */
 #cardTitle { font-size: 10pt; font-weight: 600; }
 #card[done="true"] #cardTitle { color: $muted; }
 #cardDetail { color: $muted; font-size: 9pt; }
 #cardDetail[overdue="true"] { color: $coral; font-weight: 600; }
 #openWork { color: $yellow; font-size: 9pt; font-weight: 600; }
 #tag { border-radius: 8px; font-size: 8pt; font-weight: 700; padding: 2px 8px; }
+
+/* Important links */
+#error { color: $coral; font-weight: 600; }
 
 /* Tables and lists */
 QTableWidget, QListWidget {
