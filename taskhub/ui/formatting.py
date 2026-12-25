@@ -24,6 +24,7 @@ _OPEN_WORK_LABELS = {
     TrackedWork.COACHING_SESSIONS: "upcoming",
     TrackedWork.COACHING_NOTES: "without notes",
     TrackedWork.COACHING_LOGS: "to complete",
+    TrackedWork.ENGAGEMENT: "to follow up",
 }
 
 

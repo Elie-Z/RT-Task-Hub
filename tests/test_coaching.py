@@ -176,7 +176,8 @@ def test_upgrading_the_published_version_keeps_every_record(db_path, monkeypatch
             TeamRepository(connection).add_member("Ana")
             connection.execute("UPDATE tasks SET title = 'Renamed', notes = 'Mine' WHERE id = 4")
             connection.execute("DELETE FROM tasks WHERE id = 6")
-            before = [tuple(row) for row in connection.execute("SELECT * FROM tasks")]
+            rows = connection.execute("SELECT * FROM tasks WHERE id <> 5")
+            before = [tuple(row) for row in rows]
 
     with closing(open_database(db_path)) as connection:
         after = TaskRepository(connection).list_tasks()
@@ -537,7 +538,7 @@ def test_upgrade_turns_each_session_into_one_card(db_path, monkeypatch):
         with closing(open_database(db_path)) as connection:
             logged, planned = CoachingRepository(connection).list_all()
             task = TaskRepository(connection).get(logged.task_id)
-            assert len(TaskRepository(connection).list_tasks()) == 13
+            assert len(TaskRepository(connection).list_tasks()) == 12
             assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
             assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert (logged.id, logged.member.name, logged.day) == (3, "Ana", date(2026, 1, 5))

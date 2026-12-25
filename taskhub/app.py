@@ -18,6 +18,7 @@ from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
 from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.connection import open_database
+from taskhub.database.engagement_repository import EngagementRepository
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.database.link_repository import LinkRepository
 from taskhub.database.migrations import DatabaseVersionError
@@ -105,6 +106,7 @@ def _create_window(connection: sqlite3.Connection) -> MainWindow:
         TeamRepository(connection),
         CoachingRepository(connection),
         EscalationRepository(connection),
+        EngagementRepository(connection),
         LinkRepository(connection),
         SessionImport(connection),
     )

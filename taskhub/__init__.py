@@ -6,7 +6,7 @@ APP_NAME = "RTEM Task Hub"
 # name, and launchers that are already installed look for it in the update package.
 ORIGINAL_NAME = "RT Task Hub"
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 # The GitHub repository whose releases the launcher installs. It must be public:
 # a token must never be put in the application, because users could extract it.

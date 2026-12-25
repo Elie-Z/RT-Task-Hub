@@ -20,6 +20,7 @@ from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
 from taskhub.database.coaching_repository import CoachingRepository
 from taskhub.database.connection import open_database
+from taskhub.database.engagement_repository import EngagementRepository
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.database.link_repository import LinkRepository
 from taskhub.database.session_import import SessionImport
@@ -59,6 +60,7 @@ def create_window(connection):
         TeamRepository(connection),
         CoachingRepository(connection),
         EscalationRepository(connection),
+        EngagementRepository(connection),
         LinkRepository(connection),
         SessionImport(connection),
     )
@@ -111,8 +113,8 @@ def during_dialog(action):
 
 
 def test_starter_tasks_appear_in_the_right_columns(window):
-    assert figures(window) == (11, 2, 0, 0)
-    assert len(titles(window, Status.TO_DO)) == 9
+    assert figures(window) == (10, 2, 0, 0)
+    assert len(titles(window, Status.TO_DO)) == 8
     assert titles(window, Status.IN_PROGRESS) == [
         "Plot approved PTO",
         "Prepare coaching discussion notes",
@@ -141,8 +143,8 @@ def test_dragging_a_card_to_another_column_moves_the_task(window, tasks, monkeyp
 
     assert tasks.get(1).status == Status.COMPLETED
     assert titles(window, Status.COMPLETED) == ["Review pending PTO requests"]
-    assert figures(window) == (11, 2, 1, 0)
-    assert window.dashboard.progress_ring.value() == 9
+    assert figures(window) == (10, 2, 1, 0)
+    assert window.dashboard.progress_ring.value() == 10
 
 
 def test_card_menu_moves_the_task(window, tasks):
@@ -178,7 +180,7 @@ def test_creating_a_repeating_task(window, tasks):
         Priority.LOW,
     )
     assert (task.due_date, task.repeat, task.notes) == (due, Repeat.WEEKLY, "Include PTO")
-    assert figures(window)[0] == 12
+    assert figures(window)[0] == 11
 
 
 def test_clicking_a_card_opens_it_and_saving_updates_it(window, tasks):
@@ -209,7 +211,7 @@ def test_cancelling_changes_nothing(window, tasks):
 
 @pytest.mark.parametrize(
     ("answer", "remaining"),
-    [(QMessageBox.StandardButton.Yes, 10), (QMessageBox.StandardButton.Cancel, 11)],
+    [(QMessageBox.StandardButton.Yes, 9), (QMessageBox.StandardButton.Cancel, 10)],
 )
 def test_deleting_needs_confirmation(window, tasks, monkeypatch, answer, remaining):
     monkeypatch.setattr(QMessageBox, "question", lambda *args: answer)
@@ -252,12 +254,9 @@ def test_renaming_a_category_updates_its_tasks(window, tasks, monkeypatch):
     monkeypatch.setattr(QInputDialog, "getText", lambda *args: next(answers))
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
 
-    def rename(dialog):
-        dialog.list.setCurrentRow(0)
-        dialog.rename_selected()
-
-    during_dialog(rename)
-    window.manage_categories()
+    settings = window.settings_page.categories
+    settings.list.setCurrentRow(0)
+    settings.rename_selected()
 
     # A name already in use and a blank name are refused before the valid one.
     assert len(warnings) == 2
@@ -321,15 +320,15 @@ def test_searching_and_filtering_the_board(window):
         "Complete coaching logs and action plans",
         "Performance Check-In & Coaching",
     ]
-    assert to_do.count.text() == "2 of 9"
+    assert to_do.count.text() == "2 of 8"
 
     filters.priority.setCurrentText("High priority")
     assert titles(window, Status.TO_DO) == ["Complete coaching logs and action plans"]
     assert titles(window, Status.IN_PROGRESS) == []
-    assert figures(window) == (11, 2, 0, 0)  # the dashboard is not filtered
+    assert figures(window) == (10, 2, 0, 0)  # the dashboard is not filtered
 
     filters.clear_button.click()
-    assert to_do.count.text() == "9"
+    assert to_do.count.text() == "8"
     assert filters.search.text() == ""
     QTest.qWait(400)  # the search box fades out its own clear icon
     clear_icon = next(
@@ -357,7 +356,7 @@ def test_renaming_the_filtered_category_shows_all_tasks(window, connection):
 
     assert window.board.filters.category.currentText() == "All categories"
     assert window.board.filters.category.findText("Training") > 0
-    assert len(titles(window, Status.TO_DO)) == 9
+    assert len(titles(window, Status.TO_DO)) == 8
     assert not window.board.filters.clear_button.isEnabled()
 
 
@@ -380,7 +379,7 @@ def test_up_next_lists_open_tasks_by_due_date_and_opens_them(window, tasks):
         "Plot approved PTO",
         "Review pending PTO requests",
     ]
-    assert window.dashboard.open_count.text() == "12 open, 5 more on the board"
+    assert window.dashboard.open_count.text() == "11 open, 4 more on the board"
 
     during_dialog(lambda dialog: (dialog.title.setText("Renamed"), dialog.save_button.click()))
     QTest.mouseClick(rows[0], Qt.MouseButton.LeftButton)

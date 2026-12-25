@@ -29,7 +29,6 @@ EXPECTED_TASKS = [
     ("Plot approved PTO", "PTO & Timekeeping", "High", "In Progress"),
     ("Validate time corrections", "PTO & Timekeeping", "High", "To Do"),
     ("Performance Check-In & Coaching", "Coaching", "Medium", "To Do"),
-    ("Review RT attendance and productivity", "RT Monitoring", "High", "To Do"),
     ("Prepare coaching discussion notes", "Coaching", "Medium", "In Progress"),
     ("Complete coaching logs and action plans", "Coaching", "High", "To Do"),
     ("Address client escalations", "Escalations", "High", "To Do"),
@@ -71,7 +70,7 @@ def test_reopening_keeps_user_changes(db_path):
     assert (tasks[1].title, tasks[1].status, tasks[1].notes) == ("Renamed", "Completed", "Mine")
     assert 2 not in tasks
     assert tasks[added.id] == added
-    assert len(tasks) == 11
+    assert len(tasks) == 10
 
 
 def test_deleting_every_task_does_not_bring_starters_back(db_path):
@@ -85,7 +84,7 @@ def test_simultaneous_first_launches_seed_once(db_path):
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(stored_tasks, [db_path] * 8))
 
-    assert all(len(tasks) == 11 for tasks in results)
+    assert all(len(tasks) == 10 for tasks in results)
 
 
 def test_interrupted_seeding_rolls_back_and_recovers(db_path, monkeypatch):
@@ -102,7 +101,7 @@ def test_interrupted_seeding_rolls_back_and_recovers(db_path, monkeypatch):
         assert schema_version(connection) == 1
         assert connection.execute("SELECT count(*) FROM tasks").fetchone()[0] == 0
 
-    assert len(stored_tasks(db_path)) == 11
+    assert len(stored_tasks(db_path)) == 10
 
 
 def test_database_from_newer_version_is_refused_untouched(db_path):
@@ -141,7 +140,7 @@ def test_invalid_tasks_are_rejected(db_path, invalid):
         values = {"title": "Valid", "category": "Coaching"} | invalid
         with pytest.raises(sqlite3.IntegrityError):
             repository.add(**values)
-        assert len(repository.list_tasks()) == 11
+        assert len(repository.list_tasks()) == 10
 
 
 def test_category_in_use_cannot_be_deleted(db_path):
@@ -183,7 +182,7 @@ def test_upgrading_the_first_release_keeps_data_and_saves_a_backup(db_path, monk
             connection.execute("DELETE FROM tasks WHERE id = 2")
 
     tasks = stored_tasks(db_path)
-    assert len(tasks) == 10
+    assert len(tasks) == 9
     assert (tasks[0].title, tasks[0].notes, tasks[0].repeat) == ("Renamed", "Mine", "Never")
 
     stored_tasks(db_path)  # opening again must not create another backup
@@ -191,6 +190,29 @@ def test_upgrading_the_first_release_keeps_data_and_saves_a_backup(db_path, monk
     with closing(sqlite3.connect(backup_path)) as backup:
         assert schema_version(backup) == 2
         assert backup.execute("SELECT count(*) FROM tasks").fetchone()[0] == 10
+
+
+@pytest.mark.parametrize(("title", "kept"), [(None, False), ("My weekly check", True)])
+def test_upgrade_removes_the_attendance_task_unless_it_was_renamed(
+    db_path, monkeypatch, title, kept
+):
+    with monkeypatch.context() as patch:
+        patch.setattr(migrations, "MIGRATIONS", MIGRATIONS[:12])
+        with closing(open_database(db_path)) as connection:
+            tasks = TaskRepository(connection)
+            tasks.set_status(5, Status.COMPLETED)
+            if title:
+                connection.execute("UPDATE tasks SET title = ? WHERE id = 5", (title,))
+            others = {task.id for task in tasks.list_tasks()} - {5}
+
+    with closing(open_database(db_path)) as connection:
+        tasks = TaskRepository(connection)
+        assert {task.id for task in tasks.list_tasks()} == others | ({5} if kept else set())
+        assert len(tasks.list_completions(5)) == kept
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    (backup_path,) = db_path.parent.glob("taskhub-backup-v12-*.db")
+    with closing(sqlite3.connect(backup_path)) as backup:
+        assert backup.execute("SELECT count(*) FROM tasks WHERE id = 5").fetchone()[0] == 1
 
 
 def test_new_database_makes_no_backup(db_path):

@@ -166,7 +166,7 @@ def test_every_task_has_one_mark(window, tasks):  # noqa: F811
     assert page.overdue.count() == 1  # and not also in progress
     assert sum(group.count() for group in page._groups) == len(tasks.list_tasks())
     assert page.overdue.accessibleName() == "1 overdue"
-    assert page.progress_text.text() == "0 of 11\ncompleted"
+    assert page.progress_text.text() == "0 of 10\ncompleted"
 
 
 @pytest.mark.parametrize("count", [0, 1, 40, 5000])

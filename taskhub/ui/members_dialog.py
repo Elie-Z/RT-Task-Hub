@@ -65,8 +65,8 @@ class MembersDialog(QDialog):
         answer = QMessageBox.question(
             self,
             "Remove RT",
-            "Remove this RT from the list? Their PTO, time corrections and coaching sessions "
-            "are kept, and adding the same name again brings them back.",
+            "Remove this RT from the list? Their PTO, time corrections, coaching sessions and "
+            "answers to activities are kept, and adding the same name again brings them back.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )

@@ -465,6 +465,44 @@ def _add_meeting_completion(connection: sqlite3.Connection) -> None:
     connection.execute("ALTER TABLE events ADD COLUMN done INTEGER NOT NULL DEFAULT 0")
 
 
+def _add_engagement(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE activities (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            name         TEXT    NOT NULL CHECK (trim(name) <> ''),
+            day          TEXT    NOT NULL,
+            instructions TEXT,
+            link         TEXT,
+            follow_up_on TEXT,
+            finished     INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE activity_participants (
+            activity_id INTEGER NOT NULL REFERENCES activities (id) ON DELETE CASCADE,
+            member_id   INTEGER NOT NULL REFERENCES team_members (id),
+            status      TEXT    NOT NULL CHECK (status IN (
+                'Not contacted', 'Instructions sent', 'Confirmed', 'Took part', 'Declined',
+                'Not included'
+            )),
+            PRIMARY KEY (activity_id, member_id)
+        )
+        """
+    )
+    # As in _add_team: the starter task "Coordinate RT engagement initiatives" is always 9.
+    connection.execute("UPDATE tasks SET tracks = 'engagement' WHERE id = 9")
+
+
+def _remove_attendance_task(connection: sqlite3.Connection) -> None:
+    # The starter task was not needed after all. Under another title it is the user's own.
+    connection.execute(
+        "DELETE FROM tasks WHERE id = 5 AND title = 'Review RT attendance and productivity'"
+    )
+
+
 MIGRATIONS = (
     _create_initial_schema,
     _insert_starter_data,
@@ -478,6 +516,8 @@ MIGRATIONS = (
     _link_records_to_tasks,
     _add_session_import,
     _add_meeting_completion,
+    _add_engagement,
+    _remove_attendance_task,
 )
 
 

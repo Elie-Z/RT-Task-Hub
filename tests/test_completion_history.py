@@ -92,7 +92,7 @@ def test_upgrading_the_previous_version_keeps_tasks(db_path, monkeypatch):
 
     with closing(open_database(db_path)) as connection:
         tasks = TaskRepository(connection)
-        assert len(tasks.list_tasks()) == 11
+        assert len(tasks.list_tasks()) == 10
         assert (tasks.get(1).status, tasks.get(1).repeat) == ("Completed", "Daily")
         assert tasks.list_completions(1) == []
 

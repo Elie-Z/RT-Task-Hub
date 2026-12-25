@@ -51,11 +51,11 @@ def test_progress_waits_until_it_can_be_seen(window, tasks):
     ring = window.dashboard.progress_ring  # the board is in front
     window.move_task(1, Status.COMPLETED)
     QTest.qWait(300)
-    assert ring.value() == 9
+    assert ring.value() == 10
     assert ring._shown.value == 0
     window.page_buttons.button(0).click()
     QTest.qWait(SETTLED_MS)
-    assert round(ring._shown.value) == 9
+    assert round(ring._shown.value) == 10
 
 
 def test_meters_continue_from_what_they_showed(window):
@@ -75,7 +75,7 @@ def test_everything_appears_at_once_without_animations(still, window):
     window.move_task(1, Status.COMPLETED)
     QApplication.processEvents()
     page = window.dashboard
-    assert page.progress_ring._shown.value == 9
+    assert page.progress_ring._shown.value == 10
     assert page.completed.figure.shown() == 1
     assert page._meters["PTO & Timekeeping"].shown() > 0
     window.page_buttons.button(1).click()
@@ -111,7 +111,7 @@ def test_moving_cards_quickly_leaves_the_board_right(window, tasks):
     QTest.qWait(SETTLED_MS)
     assert window.board.updatesEnabled()
     shown = [card for column in window.board.columns.values() for card in column.cards]
-    assert len(shown) == 11
+    assert len(shown) == 10
     assert all(card.isVisible() for card in shown)
     assert {tasks.get(1).status, tasks.get(2).status} == {Status.COMPLETED}
     assert running(window) == []
@@ -134,7 +134,7 @@ def test_unchanged_cards_are_kept(window, tasks):
 
 def test_nothing_runs_while_idle(window):
     window.page_buttons.button(0).click()
-    window.page_buttons.button(6).click()
+    window.page_buttons.button(7).click()
     window.page_buttons.button(1).click()
     QTest.qWait(SETTLED_MS)
     assert running(window) == []

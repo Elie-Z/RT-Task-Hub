@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from taskhub import APP_NAME
+from taskhub.config import database_path
 from taskhub.core.coaching import count_open_coaching
 from taskhub.core.events import CalendarEvent
 from taskhub.core.models import Section, Status, TrackedWork
@@ -25,6 +26,7 @@ from taskhub.core.team import Decision
 from taskhub.database.calendar_repository import CalendarRepository
 from taskhub.database.category_repository import CategoryRepository
 from taskhub.database.coaching_repository import CoachingRepository
+from taskhub.database.engagement_repository import EngagementRepository
 from taskhub.database.escalation_repository import EscalationRepository
 from taskhub.database.link_repository import LinkRepository
 from taskhub.database.session_import import SessionImport
@@ -32,10 +34,9 @@ from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui.board import Board
 from taskhub.ui.calendar_sync import CalendarSync
-from taskhub.ui.calendars_dialog import CalendarsDialog
-from taskhub.ui.category_dialog import CategoryDialog
 from taskhub.ui.coaching_page import CoachingPage
 from taskhub.ui.dashboard import Dashboard
+from taskhub.ui.engagement_page import EngagementPage
 from taskhub.ui.escalations_page import EscalationsPage
 from taskhub.ui.event_dialog import EventDialog
 from taskhub.ui.formatting import describe_sync, event_time_on, format_date
@@ -45,6 +46,7 @@ from taskhub.ui.meetings_page import MeetingsPage
 from taskhub.ui.motion import change_page
 from taskhub.ui.outlook_dialog import open_outlook
 from taskhub.ui.reminders import ReminderBar
+from taskhub.ui.settings_page import SettingsPage
 from taskhub.ui.sidebar import Sidebar
 from taskhub.ui.task_dialog import TaskDialog
 from taskhub.ui.team_page import TeamPage
@@ -67,6 +69,7 @@ class MainWindow(QMainWindow):
         team: TeamRepository,
         coaching: CoachingRepository,
         escalations: EscalationRepository,
+        engagement: EngagementRepository,
         links: LinkRepository,
         session_import: SessionImport,
     ) -> None:
@@ -101,7 +104,7 @@ class MainWindow(QMainWindow):
         week.add_requested.connect(self.create_event)
         week.event_requested.connect(self.open_event)
         week.task_requested.connect(self.edit_task)
-        week.calendars_requested.connect(self.manage_calendars)
+        week.calendars_requested.connect(self.open_settings)
         week.sync_requested.connect(self.calendar_sync.sync_all)
         self.board = Board()
         self.board.open_requested.connect(self.edit_task)
@@ -121,7 +124,14 @@ class MainWindow(QMainWindow):
         self.escalations_page = EscalationsPage(escalations, self._today)
         self.escalations_page.changed.connect(self.refresh)
         week.escalation_requested.connect(self.escalations_page.open)
+        self.engagement_page = EngagementPage(engagement, team, self._today)
+        self.engagement_page.changed.connect(self.refresh)
         self.links_page = LinksPage(links, self._today)
+        self.settings_page = SettingsPage(
+            database_path(), categories, calendars, self.calendar_sync
+        )
+        self.settings_page.categories.changed.connect(self.refresh)
+        self.settings_page.calendars.changed.connect(self.refresh_week)
 
         self.pages = QStackedWidget()
         for page in (
@@ -131,12 +141,12 @@ class MainWindow(QMainWindow):
             self.team_page,
             self.coaching_page,
             self.escalations_page,
+            self.engagement_page,
             self.links_page,
+            self.settings_page,
         ):
             self.pages.addWidget(page)
         self.sidebar = Sidebar()
-        self.sidebar.categories_requested.connect(self.manage_categories)
-        self.sidebar.calendars_requested.connect(self.manage_calendars)
         self.sidebar.page_selected.connect(self._show_page)
         self.page_buttons = self.sidebar.page_buttons
 
@@ -206,12 +216,14 @@ class MainWindow(QMainWindow):
             ("Team", "PTO requests and time corrections"),
             ("Coaching", "Check-ins, coaching logs and action plans"),
             ("Escalations", "Client issues and their next steps"),
+            ("Engagement", "Activities for the RTs, and who still has to answer"),
             ("Important Links", "Process documents and resources, one click away"),
+            ("Settings", "Where your data is, categories and connected calendars"),
         )[index]
         self.page_title.setText(title)
         self.page_subtitle.setText(subtitle)
-        # The links page has a main action of its own, and only one should stand out.
-        is_main_action = index != self.pages.indexOf(self.links_page)
+        # These pages have a main action of their own, and only one should stand out.
+        is_main_action = self.pages.widget(index) not in (self.links_page, self.settings_page)
         self.new_task_button.setObjectName("primary" if is_main_action else "")
         self.new_task_button.setIcon(icon("plus", INK if is_main_action else CREAM))
         self.new_task_button.style().polish(self.new_task_button)
@@ -224,12 +236,19 @@ class MainWindow(QMainWindow):
         team_work = self._team.count_open_work()
         coaching_work = count_open_coaching(self._coaching.list_all(), self._today)
         escalations = sum(not e.is_resolved for e in self._escalations.list_all())
-        open_work = team_work | coaching_work | {TrackedWork.ESCALATIONS: escalations}
+        self.engagement_page.refresh(self._today)
+        follow_ups = self.engagement_page.count_follow_ups()
+        open_work = (
+            team_work
+            | coaching_work
+            | {TrackedWork.ESCALATIONS: escalations, TrackedWork.ENGAGEMENT: follow_ups}
+        )
         self.board.show_tasks(tasks, categories, open_work, self._today)
         self.sidebar.show_open_work(
             team=sum(team_work.values()),
             coaching=coaching_work[TrackedWork.COACHING_LOGS],
             escalations=escalations,
+            engagement=follow_ups,
         )
         self.team_page.refresh(self._today)
         self.coaching_page.refresh(self._today)
@@ -332,11 +351,8 @@ class MainWindow(QMainWindow):
         self._tasks.set_status(task_id, status)
         self.refresh()
 
-    def manage_categories(self) -> None:
-        dialog = CategoryDialog(self, self._categories)
-        dialog.exec()
-        self.refresh()
-        dialog.deleteLater()
+    def open_settings(self) -> None:
+        self.page_buttons.button(self.pages.indexOf(self.settings_page)).click()
 
     def create_event(self, day: date, start: time = time(9)) -> None:
         dialog = EventDialog(self, day, start=start)
@@ -388,12 +404,6 @@ class MainWindow(QMainWindow):
         message.exec()
         message.deleteLater()
 
-    def manage_calendars(self) -> None:
-        dialog = CalendarsDialog(self, self._calendars, self.calendar_sync)
-        dialog.exec()
-        self.refresh_week()
-        dialog.deleteLater()
-
     @staticmethod
     def _is_busy() -> bool:
         """Whether a dialog or menu is open or a card may be being dragged.
@@ -424,4 +434,5 @@ class MainWindow(QMainWindow):
         self._show_page(self.pages.currentIndex())  # its heading can include the date
         self._tasks.reopen_repeating_tasks(self._today)
         self.links_page.refresh(self._today)
+        self.settings_page.calendars.reload()  # its texts can include the date
         self.refresh()

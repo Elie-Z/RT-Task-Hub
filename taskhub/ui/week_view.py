@@ -61,7 +61,7 @@ class WeekView(QFrame):
         next_button.clicked.connect(lambda: self._move(7))
         self.this_week_button = QPushButton("This week")
         self.this_week_button.clicked.connect(self.show_this_week)
-        calendars_button = button("Calendars…", "calendar")
+        calendars_button = button("Calendars", "calendar")
         calendars_button.clicked.connect(self.calendars_requested)
         self.refresh_button = button("Refresh", "sync")
         self.refresh_button.setToolTip("Get the latest events now instead of within 15 minutes")

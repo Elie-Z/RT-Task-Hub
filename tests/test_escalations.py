@@ -320,7 +320,8 @@ def test_upgrade_turns_each_escalation_into_one_card(db_path, monkeypatch):
                     ("C", "Three", "2026-01-04", None, "2026-01-05", "Resolved", "", "2026-01-06"),
                 ],
             )
-            before = [tuple(r) for r in connection.execute("SELECT * FROM tasks")]
+            rows = connection.execute("SELECT * FROM tasks WHERE id <> 5")
+            before = [tuple(r) for r in rows]
 
     notices = []
     for _ in range(2):  # opening again must not add anything
@@ -330,8 +331,9 @@ def test_upgrade_turns_each_escalation_into_one_card(db_path, monkeypatch):
             notices.append(read_notice(connection))
             clear_notice(connection)
             assert read_notice(connection) is None
-        assert after[:11] == before
-        assert len(after) == 14
+        # The last column links a starter task to a page, which a later upgrade adds for one.
+        assert [r[:-1] for r in after[:10]] == [r[:-1] for r in before]
+        assert len(after) == 13
         assert [replace(e, id=None) for e in stored] == [
             Escalation("A", "One", date(2026, 1, 2), "Call", date(2026, 1, 9), notes="n"),
             Escalation("B", "Two", date(2026, 1, 3), status=EscalationStatus.WAITING),

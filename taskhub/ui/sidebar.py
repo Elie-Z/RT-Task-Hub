@@ -1,4 +1,4 @@
-"""The sidebar: the product's name, the pages and the lists that tasks draw on."""
+"""The sidebar: the product's name and the pages."""
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
@@ -33,14 +33,14 @@ _PAGES = (
     ("Team", "users"),
     ("Coaching", "chat"),
     ("Escalations", "flag"),
+    ("Engagement", "megaphone"),
     ("Important Links", "link"),
+    ("Settings", "settings"),  # below a heading of its own
 )
 
 
 class Sidebar(QFrame):
     page_selected = Signal(int)
-    categories_requested = Signal()
-    calendars_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__(objectName="sidebar")
@@ -66,12 +66,6 @@ class Sidebar(QFrame):
         self.page_buttons.button(0).setChecked(True)
         self.page_buttons.idToggled.connect(self._move_marker)
         self.page_buttons.idClicked.connect(self.page_selected)
-
-        categories_button = _NavButton("Categories", "tag")
-        categories_button.clicked.connect(self.categories_requested)
-        calendars_button = _NavButton("Calendars", "calendar")
-        calendars_button.clicked.connect(self.calendars_requested)
-        self._buttons += [categories_button, calendars_button]
 
         self._product_name = _create_product_name()
         self._logo, self._emblem = _create_logos(self.devicePixelRatioF())
@@ -101,12 +95,11 @@ class Sidebar(QFrame):
         for label in (workspace, manage):
             label.setContentsMargins(12, 0, 0, 4)
         layout.addWidget(workspace)
-        for button in self._buttons[: len(_PAGES)]:
+        for button in self._buttons[:-1]:
             layout.addWidget(button)
         layout.addSpacing(18)
         layout.addWidget(manage)
-        layout.addWidget(categories_button)
-        layout.addWidget(calendars_button)
+        layout.addWidget(self._buttons[-1])
         layout.addStretch()
         if self._logo:
             self._logo.setContentsMargins(10, 0, 0, 10)
@@ -140,8 +133,9 @@ class Sidebar(QFrame):
     def show_open_meetings(self, count: int) -> None:
         self._buttons[2].show_count(count)
 
-    def show_open_work(self, team: int, coaching: int, escalations: int) -> None:
-        for button, count in zip(self._buttons[3:6], (team, coaching, escalations), strict=True):
+    def show_open_work(self, team: int, coaching: int, escalations: int, engagement: int) -> None:
+        counts = (team, coaching, escalations, engagement)
+        for button, count in zip(self._buttons[3:7], counts, strict=True):
             button.show_count(count)
 
     def set_compact(self, compact: bool) -> None:

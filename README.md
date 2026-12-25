@@ -35,7 +35,7 @@ To verify a download, compare the result of this PowerShell command with
 `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\RTEM-Task-Hub-Setup-1.5.0.exe -Algorithm SHA256
+Get-FileHash .\RTEM-Task-Hub-Setup-1.6.0.exe -Algorithm SHA256
 ```
 
 ## What it does
@@ -53,7 +53,7 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.5.0.exe -Algorithm SHA256
 - **Coaching from a calendar:** a connected calendar can create coaching cards, either from
   every event or from those whose title starts with "Coaching". The cards follow later
   changes. If you changed a card too, or an event disappears, the application asks. It is
-  off until you choose it under Calendars.
+  off until you choose it under Settings.
 - **Add to Outlook:** opens Outlook on the web with a coaching session or calendar event
   filled in, for you to save. When it comes back through the calendar link, it is shown once.
 - **Meetings:** five slots for each day, filled with the meetings in the week calendar and
@@ -64,18 +64,22 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.5.0.exe -Algorithm SHA256
 - **Repeating tasks and history:** a completed task can return every day, weekday,
   week or month. Each completion is recorded, and whether it was late.
 - **Team:** the RT list, PTO requests (review, approve, mark as plotted) and time
-  corrections (validate or reject). Here and on the next two pages, the row under the
+  corrections (validate or reject). Here and on the next three pages, the row under the
   mouse shows what can be done with it.
 - **Coaching:** check-ins and coaching sessions with each RT, with discussion notes
   before, a log after, and an action plan with due dates.
 - **Escalations:** client, issue, next step, due date, priority and status.
+- **Engagement:** activities for the RTs, with instructions and a link to copy into a chat,
+  a follow-up date, who has answered or took part, and how often each RT joins. Nothing is
+  sent by the application.
 - **One entry for both:** every task in the Coaching or Escalations category is also on
   that page, and everything added there is a card on the board. Both show the same record,
   so a change in one place is a change in the other.
 - **Important Links:** a library of web addresses of work documents in four categories,
   with search. It stores only the address and opens it in the default browser; it never
   visits or downloads the document.
-- **Categories:** add and rename.
+- **Settings:** add and rename categories, connect calendars, and see where the data is
+  stored, with buttons to open the folder and copy the path.
 - **Motion:** short animations show what has changed. They follow the Windows setting
   "Show animations in Windows".
 
@@ -87,18 +91,21 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.5.0.exe -Algorithm SHA256
 |---|---|---|
 | ![Meetings page](docs/screenshots/meetings.png) | ![Escalations page](docs/screenshots/escalations.png) | ![Important Links page](docs/screenshots/links.png) |
 
+| Engagement | Settings |
+|---|---|
+| ![Engagement page](docs/screenshots/engagement.png) | ![Settings page](docs/screenshots/settings.png) |
+
 The names in these pictures are invented.
 
 ## Status and roadmap
 
 Version 1.0 was the first stable release, 1.1 brought the current design, 1.2 added
 coaching, important links and a livelier interface, 1.3 joined coaching and
-escalations with the board and with Outlook, 1.4 added meetings,
-and 1.5 refined the design. Everything listed above is available.
+escalations with the board and with Outlook, 1.4 added meetings, 1.5 refined the design,
+and 1.6 added engagement activities and settings. Everything listed above is available.
 
 **Planned, not available yet:**
 
-- RT attendance and productivity
 - HubSpot ticket management
 - CSV export
 
@@ -220,7 +227,7 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
    the next time they open the application, so publish only what has been tested:
 
    ```powershell
-   gh release create v1.5.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.5.0" --notes "What is new"
+   gh release create v1.6.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.6.0" --notes "What is new"
    ```
 
 Keep the `--self-check` option, the file names and the ZIP layout as they are:

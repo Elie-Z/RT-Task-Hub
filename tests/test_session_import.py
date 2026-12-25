@@ -539,19 +539,17 @@ def test_choosing_the_setting_syncs_and_imports(window, calendars, coaching, mon
         calendar_sync, "fetch_events", lambda url, today: [event()] if "a.ics" in url else []
     )
 
-    def choose(dialog):
-        dialog.list.setCurrentRow(1)
-        assert dialog.imports.currentData() == ImportMode.NONE
-        dialog.imports.setCurrentIndex(2)
-        dialog.imports.activated.emit(2)
-        wait_until(lambda: not window.calendar_sync.is_syncing)
-        assert dialog.list.currentRow() == 1
-        assert dialog.imports.currentData() == ImportMode.ALL
-        dialog.list.setCurrentRow(0)
-        assert dialog.imports.currentData() == ImportMode.NONE
-
-    during_dialog(choose)
-    window.manage_calendars()
+    settings = window.settings_page.calendars
+    settings.reload()
+    settings.list.setCurrentRow(1)
+    assert settings.imports.currentData() == ImportMode.NONE
+    settings.imports.setCurrentIndex(2)
+    settings.imports.activated.emit(2)
+    wait_until(lambda: not window.calendar_sync.is_syncing)
+    assert settings.list.currentRow() == 1
+    assert settings.imports.currentData() == ImportMode.ALL
+    settings.list.setCurrentRow(0)
+    assert settings.imports.currentData() == ImportMode.NONE
     wait_until(coaching.list_all)
     assert [c.imports for c in calendars.list_calendars()] == [ImportMode.NONE, ImportMode.ALL]
 

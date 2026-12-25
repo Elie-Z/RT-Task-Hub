@@ -186,18 +186,15 @@ def test_connecting_syncing_and_failing(window, calendars, monkeypatch):
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
 
-    def connect(dialog):
-        dialog.name.setText("Work")
-        dialog.url.setText("http://example.com/a.ics")
-        dialog.add_button.click()
-        assert len(warnings) == 1 and calendars.list_calendars() == []
-        dialog.url.setText("webcal://example.com/a.ics")
-        dialog.add_button.click()
-        wait_until(lambda: not window.calendar_sync.is_syncing)
-        assert "synced today at" in dialog.list.item(0).text()
-
-    during_dialog(connect)
-    window.manage_calendars()
+    settings = window.settings_page.calendars
+    settings.name.setText("Work")
+    settings.url.setText("http://example.com/a.ics")
+    settings.add_button.click()
+    assert len(warnings) == 1 and calendars.list_calendars() == []
+    settings.url.setText("webcal://example.com/a.ics")
+    settings.add_button.click()
+    wait_until(lambda: not window.calendar_sync.is_syncing)
+    assert "synced today at" in settings.list.item(0).text()
     assert requested == ["https://example.com/a.ics"]
     assert items(window) == [("From Outlook", "11:00–11:30")]
 

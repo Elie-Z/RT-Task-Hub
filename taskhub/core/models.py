@@ -34,6 +34,7 @@ class TrackedWork(StrEnum):
     COACHING_SESSIONS = "coaching_sessions"
     COACHING_NOTES = "coaching_notes"
     COACHING_LOGS = "coaching_logs"
+    ENGAGEMENT = "engagement"
 
 
 class Repeat(StrEnum):
