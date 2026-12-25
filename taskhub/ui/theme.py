@@ -1,7 +1,8 @@
 """The visual design: colours, typography and the shared stylesheet.
 
 The look is "mission control". Surfaces are layers of navy that get lighter the
-closer they are to the user, and text is cream. Yellow is kept for what is active: the
+closer they are to the user. Light comes from above: what is raised has a lighter top
+edge, and what holds other things, such as a column, is recessed. Text is cream. Yellow is kept for what is active: the
 current page, today, work in progress and the main action. The other colours always
 carry a meaning, such as a status, and are never decoration.
 """
@@ -17,11 +18,14 @@ from taskhub.core.models import Priority, Status
 
 # Surfaces, from the back to the front
 NIGHT = "#0A1620"
+WELL = "#0B1822"  # recessed: columns, days and tables
+GROUND = "#0D1B27"  # behind the panels
 NAVY = "#0E1E2A"
 SURFACE = "#152938"
 RAISED = "#1E3647"
 HOVER = "#294558"
 LINE = "#2B4557"
+ROW_LINE = "#1A2F3E"
 
 # Text
 CREAM = "#F3EEE8"
@@ -111,7 +115,7 @@ def _stylesheet() -> str:
 
 
 _TEMPLATE = Template("""
-QMainWindow { background: $navy; }
+QMainWindow { background: $ground; }
 QDialog { background: $surface; }
 QLabel { background: transparent; }
 QToolTip { background: $raised; color: $cream; border: 1px solid $line; padding: 5px 8px; }
@@ -121,8 +125,8 @@ QToolTip { background: $raised; color: $cream; border: 1px solid $line; padding:
 #dialogTitle { font-family: $display_font; font-size: 16pt; font-weight: 600; }
 #sectionTitle { font-family: $display_font; font-size: 12pt; font-weight: 600; }
 #columnTitle { font-family: $display_font; font-size: 11pt; font-weight: 600; }
-#figure { font-family: $display_font; font-size: 28pt; font-weight: 600; }
-#figure[alert="true"] { color: $coral; }
+#groupFigure { font-family: $display_font; font-size: 19pt; font-weight: 600; }
+#groupFigure[alert="true"] { color: $coral; }
 #secondary, #fieldLabel { color: $muted; }
 #fieldLabel { font-size: 9pt; font-weight: 600; }
 
@@ -172,6 +176,12 @@ QPushButton#cardAction {
 }
 QPushButton#cardAction:hover { background: $hover; border-color: $yellow; }
 QPushButton#cardAction:focus { border: 1px solid $yellow; }
+QPushButton#rowAction {
+    background: $navy; border-color: #557489; border-radius: 7px; font-size: 9pt;
+    min-height: 16px; padding: 4px 9px;
+}
+QPushButton#rowAction:hover { background: $hover; border-color: $yellow; }
+QPushButton#rowAction:focus { border: 1px solid $yellow; }
 QPushButton#tick {
     background: $navy; border-radius: 13px; min-height: 24px; max-height: 24px;
     min-width: 24px; max-width: 24px; padding: 0;
@@ -243,7 +253,10 @@ QCheckBox::indicator:disabled { background: transparent; border-color: $line; }
 QCheckBox:focus { color: $yellow; }
 
 /* Panels and dashboard */
-#panel { background: $surface; border: 1px solid #1F3646; border-radius: 14px; }
+#panel {
+    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #1B3243, stop: 1 $surface);
+    border: 1px solid #243E4E; border-top-color: #35535F; border-radius: 14px;
+}
 #row { background: transparent; border: 1px solid transparent; border-radius: 8px; }
 #row:focus { border-color: $yellow; }
 #rowTitle { font-weight: 600; }
@@ -251,8 +264,13 @@ QCheckBox:focus { color: $yellow; }
 #due[overdue="true"] { color: $coral; font-weight: 600; }
 
 /* Week */
-#day { background: $navy; border: 1px solid $navy; border-radius: 10px; }
-#day[today="true"] { border-color: $yellow; }
+#day { background: $well; border: 1px solid #14262F; border-radius: 10px; }
+#day[today="true"] { background: #17303F; border-color: $yellow; }
+#day[past="true"] #item { background: $surface; }
+#day[past="true"] #itemTitle, #day[past="true"] #dayNumber { color: $muted; }
+#day[past="true"] #item[kind="overdue"] { background: $raised; }
+#day[past="true"] #item[kind="overdue"] #itemTitle { color: $cream; }
+#nothing { color: #8A9DAC; font-size: 9pt; }
 #dayName { color: $muted; font-size: 9pt; font-weight: 600; }
 #dayNumber {
     border-radius: 9px; font-family: $display_font; font-size: 11pt; font-weight: 600;
@@ -277,8 +295,11 @@ QCheckBox:focus { color: $yellow; }
 #reminders QPushButton { background: $ink; border-color: $ink; }
 
 /* Board */
-#column { background: $surface; border: 1px solid #1F3646; border-radius: 14px; }
-#column[dropTarget="true"] { background: #1C3546; }
+#column {
+    background: $well; border: 1px solid #16293A; border-top-color: #081219;
+    border-radius: 14px;
+}
+#column[dropTarget="true"] { background: #132838; }
 #column[dropTarget="true"][status="To Do"] { border-color: $sky; }
 #column[dropTarget="true"][status="In Progress"] { border-color: $yellow; }
 #column[dropTarget="true"][status="Completed"] { border-color: $mint; }
@@ -287,8 +308,9 @@ QCheckBox:focus { color: $yellow; }
     background: $raised; border-radius: 9px; color: $cream; font-size: 9pt; font-weight: 700;
     padding: 1px 8px;
 }
-/* Cards, figures and link categories draw their own surface; see Lifting in widgets.py */
-#cardTitle { font-size: 10pt; font-weight: 600; }
+/* Cards and link categories draw their own surface; see Lifting in widgets.py */
+#cardTitle { font-size: 10.5pt; font-weight: 600; }
+#cardLine { background: $line; border: none; }
 #card[done="true"] #cardTitle { color: $muted; }
 #cardDetail { color: $muted; font-size: 9pt; }
 #cardDetail[overdue="true"] { color: $coral; font-weight: 600; }
@@ -303,10 +325,9 @@ QCheckBox:focus { color: $yellow; }
 
 /* Tables and lists */
 QTableWidget, QListWidget {
-    background: $navy; border: 1px solid #1F3646; border-radius: 10px; font-size: 10pt;
+    background: $well; border: 1px solid #14262F; border-radius: 10px; font-size: 10pt;
     outline: none; selection-background-color: $hover; selection-color: $cream;
 }
-QTableWidget::item { border-bottom: 1px solid #1A2F3E; padding: 0 10px; }
 QListWidget { padding: 4px; }
 QListWidget::item { border-radius: 6px; min-height: 24px; padding: 4px 8px; }
 QListWidget::item:selected { background: $hover; color: $cream; }

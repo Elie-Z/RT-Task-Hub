@@ -76,7 +76,7 @@ def test_everything_appears_at_once_without_animations(still, window):
     QApplication.processEvents()
     page = window.dashboard
     assert page.progress_ring._shown.value == 9
-    assert page.completed._shown.value == 1
+    assert page.completed.figure.shown() == 1
     assert page._meters["PTO & Timekeeping"].shown() > 0
     window.page_buttons.button(1).click()
     window.move_task(1, Status.TO_DO)

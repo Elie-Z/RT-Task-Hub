@@ -5,11 +5,11 @@ from datetime import date
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -21,8 +21,8 @@ from taskhub.ui.formatting import format_date
 from taskhub.ui.icons import dot, icon
 from taskhub.ui.theme import (
     CORAL,
-    CREAM,
     MINT,
+    NAVY,
     PRIORITY_COLORS,
     SURFACE,
     YELLOW,
@@ -34,10 +34,8 @@ from taskhub.ui.widgets import (
     CountingLabel,
     ElidedLabel,
     FadingButton,
-    Lifting,
     Meter,
     ProgressRing,
-    icon_chip,
     panel,
     picture,
     set_state,
@@ -45,6 +43,7 @@ from taskhub.ui.widgets import (
 )
 
 _UP_NEXT_LENGTH = 7
+_TO_DO_COLOR = "#557489"  # quiet, because this is work that can wait
 
 
 class Dashboard(QScrollArea):
@@ -59,23 +58,22 @@ class Dashboard(QScrollArea):
         content = QWidget(objectName="scrollContent")
         self.setWidget(content)
 
-        self.total = CountingLabel("figure")
-        self.in_progress = CountingLabel("figure")
-        self.completed = CountingLabel("figure")
-        self.overdue = CountingLabel("figure")
-        self._figure_cards: list[_FigureCard] = []
-        figures = QHBoxLayout()
-        figures.setSpacing(14)
-        figures.addWidget(self._create_progress(), stretch=8)
-        for caption, icon_name, color, figure in (
-            ("Total tasks", "layers", CREAM, self.total),
-            ("In progress", "progress", YELLOW, self.in_progress),
-            ("Completed", "done", MINT, self.completed),
-            ("Overdue", "alert", CORAL, self.overdue),
-        ):
-            card = _FigureCard(caption, icon_name, color, figure)
-            self._figure_cards.append(card)
-            figures.addWidget(card, stretch=5)
+        self.progress_ring = ProgressRing()
+        self.progress_text = QLabel(objectName="secondary")
+        self.overdue = _TaskGroup("overdue", CORAL)
+        self.in_progress = _TaskGroup("in progress", YELLOW)
+        self.to_do = _TaskGroup("to do", _TO_DO_COLOR)
+        self.completed = _TaskGroup("completed", MINT)
+        self._groups = (self.overdue, self.in_progress, self.to_do, self.completed)
+        strip, strip_layout = panel()
+        self._strip_layout = QHBoxLayout()
+        self._strip_layout.setSpacing(16)
+        self._strip_layout.addWidget(self.progress_ring)
+        self._strip_layout.addWidget(self.progress_text)
+        self._strip_layout.addSpacing(4)
+        for group in self._groups:
+            self._strip_layout.addWidget(group)
+        strip_layout.addLayout(self._strip_layout)
 
         up_next, self._up_next_layout = panel(spacing=8)
         self.open_count = QLabel(objectName="secondary")
@@ -103,47 +101,32 @@ class Dashboard(QScrollArea):
         layout = QVBoxLayout(content)
         layout.setContentsMargins(24, 2, 24, 24)
         layout.setSpacing(14)
-        layout.addLayout(figures)
-        layout.addSpacing(-5)  # the figures have room for a shadow below them
+        layout.addWidget(strip)
         layout.addWidget(self.week)
         layout.addLayout(overview)
         layout.addStretch()
 
     def show_tasks(self, tasks: list[Task], categories: list[str], today: date) -> None:
         summary = summarize(tasks, today)
-        numbers = (summary.total, summary.in_progress, summary.completed, summary.overdue)
-        labels = (self.total, self.in_progress, self.completed, self.overdue)
-        for card, label, number in zip(self._figure_cards, labels, numbers, strict=True):
-            label.show_number(number)
-            card.show_share(number / summary.total if summary.total else 0)
-        set_state(self.overdue, "alert", summary.overdue > 0)
-        self.progress_ring.set_value(summary.percent_complete)
-        self.progress_text.setText(f"{summary.completed} of {summary.total} tasks completed")
+        self.progress_ring.set_value(
+            summary.percent_complete, round(100 * summary.in_progress / max(summary.total, 1))
+        )
+        self.progress_text.setText(f"{summary.completed} of {summary.total}\ncompleted")
+        # Every task is in one group, so an overdue task is not in the others as well.
+        on_time = [task for task in tasks if not task.is_overdue(today)]
+        for group, count in (
+            (self.overdue, summary.overdue),
+            (self.in_progress, sum(t.status == Status.IN_PROGRESS for t in on_time)),
+            (self.to_do, sum(t.status == Status.TO_DO for t in on_time)),
+            (self.completed, summary.completed),
+        ):
+            group.show_count(count)
+            self._strip_layout.setStretchFactor(group, max(count, 1))
+        set_state(self.overdue.figure, "alert", summary.overdue > 0)
 
         colors = category_colors(categories)
         self._show_up_next(tasks, colors, today)
         self._show_categories(tasks, colors, today)
-
-    def _create_progress(self) -> QFrame:
-        self.progress_ring = ProgressRing()
-        self.progress_text = QLabel(objectName="secondary")
-        self.progress_text.setWordWrap(True)
-        text = QVBoxLayout()
-        text.setSpacing(4)
-        text.addStretch()
-        title = QLabel("Overall progress", objectName="sectionTitle")
-        title.setWordWrap(True)
-        text.addWidget(title)
-        text.addWidget(self.progress_text)
-        text.addStretch()
-
-        frame = _ProgressCard()
-        layout = QHBoxLayout(frame)
-        frame.set_surface(SURFACE, SURFACE, (16, 14, 14, 14), radius=14)
-        layout.setSpacing(14)
-        layout.addWidget(self.progress_ring)
-        layout.addLayout(text, stretch=1)
-        return frame
 
     def _show_up_next(self, tasks: list[Task], colors: dict[str, str], today: date) -> None:
         open_tasks = sorted(
@@ -273,38 +256,74 @@ class _TickButton(FadingButton):
             self.setIcon(icon("check", MINT if reached else "#4A6679"))
 
 
-class _ProgressCard(Lifting, QFrame):
-    pass
+class _TaskGroup(QWidget):
+    """A number of tasks, with one mark for each of them above it.
 
+    The marks fill in while the number counts, and rise a little under the mouse.
+    """
 
-class _FigureCard(Lifting, QFrame):
-    """A headline figure, with its share of all tasks as a line along the bottom."""
+    _HEIGHT = 34
+    _RISE = 3
+    _GAP = 4
+    _WIDEST = 34
+    _NARROWEST = 4  # with more tasks than fit, the marks become one bar
 
-    def __init__(self, caption: str, icon_name: str, color: str, figure: QLabel) -> None:
+    def __init__(self, caption: str, color: str) -> None:
         super().__init__()
+        self._caption = caption
         self._color = color
-        self._share = motion.Glide(self, motion.PROGRESS_MS)
-        top = QHBoxLayout()
-        top.addWidget(figure)
-        top.addStretch()
-        top.addWidget(icon_chip(icon_name, color), alignment=Qt.AlignmentFlag.AlignTop)
+        self.figure = CountingLabel("groupFigure", on_step=self.update)
+        self._hover = motion.Glide(self, motion.HOVER_MS)
+        text = QHBoxLayout()
+        text.setSpacing(7)
+        text.addWidget(self.figure)
+        text.addWidget(QLabel(caption, objectName="secondary"))
+        text.addStretch()
         layout = QVBoxLayout(self)
-        layout.setSpacing(2)
-        layout.addLayout(top)
-        layout.addStretch()
-        layout.addWidget(QLabel(caption, objectName="secondary"))
-        self.set_surface(color, SURFACE, (16, 14, 14, 14), radius=14)
+        layout.setContentsMargins(0, self._HEIGHT + self._RISE + 6, 0, 0)
+        layout.addLayout(text)
+        self.setMinimumWidth(104)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
-    def show_share(self, share: float) -> None:
-        self._share.to(share)
+    def count(self) -> int:
+        return int(self.figure.text())
+
+    def show_count(self, count: int) -> None:
+        self.figure.show_number(count)
+        self.setAccessibleName(f"{count} {self._caption}")
+        self.update()
+
+    def enterEvent(self, event) -> None:
+        self._hover.to(1)
+
+    def leaveEvent(self, event) -> None:
+        self._hover.to(0)
 
     def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        surface = self.surface()
-        line = QRectF(surface.left() + 14, surface.bottom() - 3, surface.width() - 28, 3)
-        line.setWidth(line.width() * self._share.value)
         painter = QPainter(self)
-        painter.fillRect(line, QColor(self._color))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        count = self.count()
+        shown = self.figure.shown()
+        top = self._RISE * (1 - self._hover.value)
+        if not count and shown < 0.5:
+            painter.setBrush(QColor(NAVY))
+            painter.drawRoundedRect(QRectF(0, top, self._WIDEST, self._HEIGHT), 4, 4)
+            return
+        painter.setBrush(QColor(self._color))
+        marks = max(count, 1)
+        width = min((self.width() - self._GAP * (marks - 1)) / marks, self._WIDEST)
+        if width < self._NARROWEST:
+            filled = self.width() * min(shown / marks, 1)
+            painter.drawRoundedRect(QRectF(0, top, filled, self._HEIGHT), 4, 4)
+            return
+        for index in range(marks):
+            part = min(max(shown - index, 0), 1)  # the last mark is still growing
+            if part:
+                height = self._HEIGHT * part
+                left = index * (width + self._GAP)
+                area = QRectF(left, top + self._HEIGHT - height, width, height)
+                painter.drawRoundedRect(area, 4, 4)
 
 
 def _replace(layout: QVBoxLayout, old: QWidget, new: QWidget) -> QWidget:

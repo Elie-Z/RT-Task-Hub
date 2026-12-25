@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from datetime import date
 
-from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtCore import QRect, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -23,10 +24,26 @@ from taskhub.ui.coaching_dialog import CoachingDialog
 from taskhub.ui.formatting import format_date
 from taskhub.ui.members_dialog import MembersDialog
 from taskhub.ui.outlook_dialog import OutlookDialog, open_outlook
-from taskhub.ui.record_table import RecordTable, record_panel
+from taskhub.ui.record_table import RecordTable, RowDelegate, draw_two_lines, record_panel
 from taskhub.ui.review_dialog import ReviewDialog
-from taskhub.ui.theme import APRICOT, CORAL, MINT, PRIORITY_COLORS, SKY
+from taskhub.ui.theme import (
+    APRICOT,
+    CORAL,
+    CREAM,
+    DISPLAY_FONT,
+    INK,
+    LINE,
+    MINT,
+    MUTED,
+    PRIORITY_COLORS,
+    SKY,
+    SURFACE,
+    YELLOW,
+)
 from taskhub.ui.widgets import button, panel
+
+# The columns of the sessions
+_SESSION, _RT, _DATE, _PRIORITY, _STATUS, _NOTES = range(6)
 
 _STATUS_COLORS = {
     SessionStatus.TO_LOG: APRICOT,
@@ -37,6 +54,8 @@ _STATUS_COLORS = {
 
 
 _FINISHED = (SessionStatus.LOGGED, SessionStatus.COMPLETED)
+_GROUPS = {SessionStatus.TO_LOG: "To log", SessionStatus.PLANNED: "Coming up"}
+_STEPS = ("Prepared", "Held", "Logged")
 
 
 @dataclass(frozen=True)
@@ -85,15 +104,26 @@ class CoachingPage(QWidget):
 
         self.session_table = RecordTable(
             ("Session", "RT", "Date", "Priority", "Status", "Notes"),
-            flexible=("Session", "Notes"),
+            flexible=("Session",),
+            empty_text="No coaching sessions yet",
+            row_height=62,
         )
+        self._session_delegate = _SessionDelegate(self.session_table, today)
+        self.session_table.setItemDelegate(self._session_delegate)
+        header = self.session_table.horizontalHeader()
+        header.moveSection(_DATE, 0)
+        header.hide()
+        # The name of the RT and the notes are drawn below the title.
+        self.session_table.hideColumn(_RT)
+        self.session_table.hideColumn(_NOTES)
         self.session_table.open_requested.connect(self.open)
         self.session_summary = QLabel(objectName="secondary")
-        self.session_table.itemSelectionChanged.connect(self._update_controls)
-        self.outlook_button = button("Add to Outlook…", "calendar")
-        self.outlook_button.clicked.connect(self._add_to_outlook)
+        self.session_table.add_action(self._next_step, "edit", self.open)
+        self.outlook_button = self.session_table.add_action(
+            "Add to Outlook…", "calendar", self._add_to_outlook, self._can_add_to_outlook
+        )
         sessions_panel = record_panel(
-            "Sessions", self.session_summary, (), self.session_table, (self.outlook_button,)
+            "Sessions", self.session_summary, (), self.session_table
         )
 
         self.review_text = QLabel(objectName="sectionTitle")
@@ -106,23 +136,32 @@ class CoachingPage(QWidget):
         review_layout.addLayout(review_row)
 
         self.action_table = RecordTable(
-            ("RT", "Action", "Due", "From session"), flexible=("Action",)
+            ("RT", "Action", "Due", "From session"),
+            flexible=("Action",),
+            empty_text="No open actions",
         )
         self.action_table.open_requested.connect(lambda row: self.open(row.session))
-        self.action_table.itemSelectionChanged.connect(self._update_controls)
         self.action_summary = QLabel(objectName="secondary")
         self.show_done = QCheckBox("Show done")
         self.show_done.toggled.connect(self._show_records)
-        self.done_button = button("Mark as done", "check")
-        self.done_button.clicked.connect(lambda: self._set_done(True))
-        self.reopen_button = button("Mark as open", "flag")
-        self.reopen_button.clicked.connect(lambda: self._set_done(False))
+        self.done_button = self.action_table.add_action(
+            "Mark as done",
+            "check",
+            lambda row: self._set_done(row, True),
+            lambda row: not row.action.done,
+        )
+        self.reopen_button = self.action_table.add_action(
+            "Mark as open",
+            "flag",
+            lambda row: self._set_done(row, False),
+            lambda row: row.action.done,
+        )
+        self.action_table.add_action("Edit", "edit", lambda row: self.open(row.session))
         actions_panel = record_panel(
             "Action plan",
             self.action_summary,
             (self.show_done,),
             self.action_table,
-            (self.done_button, self.reopen_button),
         )
 
         layout = QVBoxLayout(self)
@@ -130,12 +169,13 @@ class CoachingPage(QWidget):
         layout.setSpacing(14)
         layout.addLayout(toolbar)
         layout.addWidget(self.review_bar)
-        layout.addWidget(sessions_panel, stretch=1)
-        layout.addWidget(actions_panel, stretch=1)
+        layout.addWidget(sessions_panel, stretch=3)
+        layout.addWidget(actions_panel, stretch=2)
 
     def refresh(self, today: date) -> None:
         """Show what is currently stored."""
         self._today = today
+        self._session_delegate.today = today
         reviews = len(self._import.list_reviews(today))
         self.review_text.setText(
             "1 calendar event needs your decision"
@@ -193,15 +233,28 @@ class CoachingPage(QWidget):
             self.changed.emit()
         dialog.deleteLater()
 
-    def _add_to_outlook(self) -> None:
-        session = self.session_table.selected_record()
+    def _next_step(self, session: CoachingSession) -> str:
+        if session.member and session.status(self._today) == SessionStatus.TO_LOG:
+            return "Write log"
+        return "Add notes" if session.needs_preparation(self._today) else "Open"
+
+    def _can_add_to_outlook(self, session: CoachingSession) -> bool:
+        return (
+            not session.is_past
+            and session.task_id not in self._linked_tasks  # it is in the calendar already
+            and session.task_status != Status.COMPLETED
+            and session.day is not None
+            and session.day >= self._today
+        )
+
+    def _add_to_outlook(self, session: CoachingSession) -> None:
         dialog = OutlookDialog(self, session.title, session.day, self._today)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             open_outlook(self, dialog.link())
         dialog.deleteLater()
 
-    def _set_done(self, done: bool) -> None:
-        self._coaching.set_done(self.action_table.selected_record().id, done)
+    def _set_done(self, row: _ActionRow, done: bool) -> None:
+        self._coaching.set_done(row.id, done)
         self.changed.emit()
 
     def _update_member_filter(self) -> None:
@@ -233,7 +286,11 @@ class CoachingPage(QWidget):
             + by_status[SessionStatus.PLANNED]
             + [s for s in sessions if s.status(self._today) in _FINISHED][::-1]
         )
-        self.session_table.show_records(ordered, [self._session_cells(s) for s in ordered])
+        self.session_table.show_records(
+            ordered,
+            [self._session_cells(s) for s in ordered],
+            [_GROUPS.get(s.status(self._today), "Earlier") for s in ordered],
+        )
         self.session_summary.setText(
             f"{len(by_status[SessionStatus.PLANNED])} upcoming, "
             f"{len(by_status[SessionStatus.TO_LOG])} to log"
@@ -249,7 +306,6 @@ class CoachingPage(QWidget):
             f"{sum(not row.action.done for row in actions)} open, "
             f"{sum(row.action.is_overdue(self._today) for row in actions)} overdue"
         )
-        self._update_controls()
 
     def _session_cells(self, session: CoachingSession) -> list[tuple[str, str | None]]:
         status = session.status(self._today)
@@ -285,21 +341,75 @@ class CoachingPage(QWidget):
             ),
         ]
 
-    def _update_controls(self) -> None:
-        row = self.action_table.selected_record()
-        session = self.session_table.selected_record()
-        is_linked = session is not None and session.task_id in self._linked_tasks
-        self.outlook_button.setEnabled(
-            session is not None
-            and not session.is_past
-            and not is_linked
-            and session.task_status != Status.COMPLETED
-            and session.day is not None
-            and session.day >= self._today
+
+class _SessionDelegate(RowDelegate):
+    """Draws a session with its date as a tile and its progress as three steps."""
+
+    def __init__(self, table: RecordTable, today: date) -> None:
+        super().__init__(table)
+        self.today = today
+
+    def paint_cell(self, painter: QPainter, area: QRect, index) -> None:
+        session = self._table.record(index.row())
+        if index.column() == _DATE:
+            self._paint_date(painter, area, session.day)
+        elif index.column() == _SESSION:
+            self._paint_title(painter, area, index, session)
+        elif index.column() == _STATUS and session.member:
+            self._paint_steps(painter, area, session)
+        else:
+            super().paint_cell(painter, area, index)
+
+    def sizeHint(self, option, index) -> QSize:
+        fixed = {_DATE: 70, _STATUS: 216}
+        if index.column() in fixed:
+            return QSize(fixed[index.column()], 62)
+        return super().sizeHint(option, index)
+
+    def _paint_date(self, painter: QPainter, area: QRect, day: date | None) -> None:
+        if day is None:
+            return
+        is_today = day == self.today
+        tile = QRect(area.left(), area.center().y() - 22, 46, 45)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(YELLOW if is_today else SURFACE))
+        painter.drawRoundedRect(tile, 9, 9)
+        painter.setPen(QColor(INK if is_today else CREAM))
+        painter.setFont(QFont(DISPLAY_FONT, 14, QFont.Weight.DemiBold))
+        center = Qt.AlignmentFlag.AlignHCenter
+        painter.drawText(tile.adjusted(0, 3, 0, 0), center, str(day.day))
+        painter.setPen(QColor(INK if is_today else MUTED))
+        painter.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+        month = f"{day:%b}" if day.year == self.today.year else f"{day:%b %y}"
+        painter.drawText(tile.adjusted(0, 0, 0, -4), center | Qt.AlignmentFlag.AlignBottom, month)
+
+    def _paint_title(self, painter: QPainter, area: QRect, index, session) -> None:
+        name = _member_name(session)
+        notes = index.siblingAtColumn(_NOTES).data()
+        details = [name if name not in index.data() else "", notes]
+        draw_two_lines(painter, area, index.data(), "  ·  ".join(filter(None, details)))
+
+    def _paint_steps(self, painter: QPainter, area: QRect, session: CoachingSession) -> None:
+        status = session.status(self.today)
+        done = (
+            bool(session.preparation),
+            status != SessionStatus.PLANNED,
+            status == SessionStatus.LOGGED,
         )
-        self.outlook_button.setToolTip("Already in your calendar" if is_linked else "")
-        self.done_button.setEnabled(row is not None and not row.action.done)
-        self.reopen_button.setEnabled(row is not None and row.action.done)
+        if status == SessionStatus.PLANNED:
+            following = 1 if session.preparation else 0
+        else:
+            following = 2
+        painter.setFont(QFont("Segoe UI", 8))
+        width = 64
+        for step, text in enumerate(_STEPS):
+            left = area.left() + step * (width + 4)
+            color = MINT if done[step] else APRICOT if step == following else LINE
+            painter.fillRect(left, area.center().y() - 8, width, 4, QColor(color))
+            is_next = step == following and not done[step]
+            painter.setPen(QColor(APRICOT if is_next else MUTED))
+            painter.drawText(QRect(left, area.center().y(), width, 18), 0, text)
 
 
 def _member_id(session: CoachingSession) -> int | None:

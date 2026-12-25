@@ -53,21 +53,29 @@ class TeamPage(QWidget):
 
         # PTO requests
         self.pto_table = RecordTable(
-            ("RT", "Dates", "Type", "Decision", "Plotted", "Notes"), flexible=("RT", "Notes")
+            ("RT", "Dates", "Type", "Decision", "Plotted", "Notes"),
+            flexible=("RT", "Notes"),
+            empty_text="No PTO requests need attention",
         )
         self.pto_table.open_requested.connect(self.open_pto)
-        self.pto_table.itemSelectionChanged.connect(self._update_controls)
         self.pto_summary = QLabel(objectName="secondary")
         self.show_all_pto = QCheckBox("Show past and declined")
         self.show_all_pto.toggled.connect(self._show_records)
         self.add_pto_button = button("Add PTO request", "plus")
         self.add_pto_button.clicked.connect(self.add_pto)
-        self.approve_button = button("Approve", "check")
-        self.approve_button.clicked.connect(self._approve)
-        self.decline_button = button("Decline", "x")
-        self.decline_button.clicked.connect(lambda: self._decide(Decision.DECLINED))
-        self.plot_button = button("Mark as plotted", "calendar")
-        self.plot_button.clicked.connect(self._mark_plotted)
+        self.plot_button = self.pto_table.add_action(
+            "Mark as plotted", "calendar", self._mark_plotted, lambda r: r.needs_plotting
+        )
+        self.approve_button = self.pto_table.add_action(
+            "Approve", "check", self._approve, lambda r: r.decision != Decision.APPROVED
+        )
+        self.decline_button = self.pto_table.add_action(
+            "Decline",
+            "x",
+            lambda request: self._decide(request, Decision.DECLINED),
+            lambda request: request.decision != Decision.DECLINED,
+        )
+        self.pto_table.add_action("Edit", "edit", self.open_pto)
         members_button = button("RTs…", "users")
         members_button.clicked.connect(self.manage_members)
         pto_panel = record_panel(
@@ -75,30 +83,38 @@ class TeamPage(QWidget):
             self.pto_summary,
             (self.show_all_pto, members_button, self.add_pto_button),
             self.pto_table,
-            (self.approve_button, self.decline_button, self.plot_button),
         )
 
         # Time corrections
         self.correction_table = RecordTable(
-            ("RT", "Day", "Recorded", "Requested", "Result", "Reason"), flexible=("RT", "Reason")
+            ("RT", "Day", "Recorded", "Requested", "Result", "Reason"),
+            flexible=("RT", "Reason"),
+            empty_text="No time corrections to validate",
         )
         self.correction_table.open_requested.connect(self.open_correction)
-        self.correction_table.itemSelectionChanged.connect(self._update_controls)
         self.correction_summary = QLabel(objectName="secondary")
         self.show_all_corrections = QCheckBox("Show completed")
         self.show_all_corrections.toggled.connect(self._show_records)
         self.add_correction_button = button("Add time correction", "plus")
         self.add_correction_button.clicked.connect(self.add_correction)
-        self.validate_button = button("Validate", "check")
-        self.validate_button.clicked.connect(lambda: self._resolve(CorrectionResult.VALIDATED))
-        self.reject_button = button("Reject", "x")
-        self.reject_button.clicked.connect(lambda: self._resolve(CorrectionResult.REJECTED))
+        self.validate_button, self.reject_button = (
+            self.correction_table.add_action(
+                text,
+                icon_name,
+                lambda correction, result=result: self._resolve(correction, result),
+                lambda correction, result=result: correction.result != result,
+            )
+            for text, icon_name, result in (
+                ("Validate", "check", CorrectionResult.VALIDATED),
+                ("Reject", "x", CorrectionResult.REJECTED),
+            )
+        )
+        self.correction_table.add_action("Edit", "edit", self.open_correction)
         correction_panel = record_panel(
             "Time corrections",
             self.correction_summary,
             (self.show_all_corrections, self.add_correction_button),
             self.correction_table,
-            (self.validate_button, self.reject_button),
         )
 
         layout = QVBoxLayout(self)
@@ -134,7 +150,6 @@ class TeamPage(QWidget):
         self.correction_table.show_records(
             corrections, [self._correction_cells(c) for c in corrections]
         )
-        self._update_controls()
 
     def _pto_cells(self, request: PtoRequest) -> list[tuple[str, str | None]]:
         plotted = ("", None)
@@ -158,19 +173,6 @@ class TeamPage(QWidget):
             (correction.result.value, _RESULT_COLORS[correction.result]),
             (_one_line(correction.reason), None),
         ]
-
-    def _update_controls(self) -> None:
-        request = self.pto_table.selected_record()
-        self.approve_button.setEnabled(bool(request and request.decision != Decision.APPROVED))
-        self.decline_button.setEnabled(bool(request and request.decision != Decision.DECLINED))
-        self.plot_button.setEnabled(bool(request and request.needs_plotting))
-        correction = self.correction_table.selected_record()
-        self.validate_button.setEnabled(
-            bool(correction and correction.result != CorrectionResult.VALIDATED)
-        )
-        self.reject_button.setEnabled(
-            bool(correction and correction.result != CorrectionResult.REJECTED)
-        )
 
     # RTs
 
@@ -209,8 +211,7 @@ class TeamPage(QWidget):
             self.changed.emit()
         dialog.deleteLater()
 
-    def _approve(self) -> None:
-        request = self.pto_table.selected_record()
+    def _approve(self, request: PtoRequest) -> None:
         overlaps = describe_overlaps(request, self._team.list_pto(), self._today)
         if overlaps:
             answer = QMessageBox.question(
@@ -222,14 +223,14 @@ class TeamPage(QWidget):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        self._decide(Decision.APPROVED)
+        self._decide(request, Decision.APPROVED)
 
-    def _decide(self, decision: Decision) -> None:
-        self._team.save_pto(replace(self.pto_table.selected_record(), decision=decision))
+    def _decide(self, request: PtoRequest, decision: Decision) -> None:
+        self._team.save_pto(replace(request, decision=decision))
         self.changed.emit()
 
-    def _mark_plotted(self) -> None:
-        self._team.save_pto(replace(self.pto_table.selected_record(), plotted=True))
+    def _mark_plotted(self, request: PtoRequest) -> None:
+        self._team.save_pto(replace(request, plotted=True))
         self.changed.emit()
 
     # Time corrections
@@ -253,10 +254,8 @@ class TeamPage(QWidget):
             self.changed.emit()
         dialog.deleteLater()
 
-    def _resolve(self, result: CorrectionResult) -> None:
-        self._team.save_correction(
-            replace(self.correction_table.selected_record(), result=result)
-        )
+    def _resolve(self, correction: TimeCorrection, result: CorrectionResult) -> None:
+        self._team.save_correction(replace(correction, result=result))
         self.changed.emit()
 
 

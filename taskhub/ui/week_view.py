@@ -1,8 +1,9 @@
 """Week calendar on the dashboard: events, time off and due dates, day by day."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
-from PySide6.QtCore import QLocale, QSize, Qt, Signal
+from PySide6.QtCore import QLocale, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -21,7 +22,7 @@ from taskhub.core.models import Status, Task
 from taskhub.core.team import PtoRequest
 from taskhub.ui.formatting import event_time_on, format_date
 from taskhub.ui.icons import icon
-from taskhub.ui.theme import MUTED
+from taskhub.ui.theme import INK, MUTED, YELLOW
 from taskhub.ui.widgets import ClickableFrame, button, plain_label
 
 
@@ -44,6 +45,9 @@ class WeekView(QFrame):
         self._first_weekday = QLocale.system().firstDayOfWeek().value - 1
         self._today = today
         self._times: dict[int, str] = {}  # of tasks made from a calendar event
+        self._starts: dict[int, time] = {}  # the same tasks
+        self._now_line: _NowLine | None = None  # only while today has something with a time
+        self._timed_today: list[tuple[time, _Item]] = []
         self.go_to(today)
 
         self.heading = QLabel(objectName="sectionTitle")
@@ -112,6 +116,9 @@ class WeekView(QFrame):
             for event in events
             if event.task_id and days_of_tasks.get(event.task_id) == event.start.date()
         }
+        self._starts = {
+            event.task_id: event.start.time() for event in events if event.task_id in self._times
+        }
         events = [event for event in events if event.task_id not in self._times]
         tasks = [task for task in tasks if task.id not in detailed]
         self.heading.setText(
@@ -119,6 +126,7 @@ class WeekView(QFrame):
         )
         self.this_week_button.setEnabled(not self.first_day <= today <= self.last_day)
 
+        self._now_line, self._timed_today = None, []
         days = QWidget()
         layout = QHBoxLayout(days)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -126,11 +134,25 @@ class WeekView(QFrame):
         for offset in range(7):
             day = self.first_day + timedelta(days=offset)
             frame = self._create_day(day, events, time_off, tasks, escalations, sessions)
-            layout.addWidget(frame, stretch=1)
+            layout.addWidget(frame, stretch=3 if day == today else 2)
         self._layout.replaceWidget(self._days, days)
         self._days.hide()
         self._days.deleteLater()
         self._days = days
+
+    def update_now(self) -> None:
+        """Move the line in today's column to the current time."""
+        if self._now_line:
+            now = datetime.now().time()
+            layout = self._now_line.parentWidget().layout()
+            layout.removeWidget(self._now_line)
+            passed = [item for start, item in self._timed_today if start <= now]
+            if passed:
+                layout.insertWidget(layout.indexOf(passed[-1]) + 1, self._now_line)
+            else:
+                first = self._timed_today[0][1]
+                layout.insertWidget(layout.indexOf(first), self._now_line)
+            self._now_line.show_time(f"{now:%H:%M}")
 
     def show_sync_status(self, text: str, is_syncing: bool) -> None:
         """Describe the last sync of each calendar. Without calendars there is no text."""
@@ -167,6 +189,7 @@ class WeekView(QFrame):
     ) -> QFrame:
         frame = QFrame(objectName="day")
         frame.setProperty("today", day == self._today)
+        frame.setProperty("past", day < self._today)
         # Equal widths, however long the titles inside are.
         frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         frame.setMinimumWidth(88)
@@ -196,18 +219,22 @@ class WeekView(QFrame):
         layout.setContentsMargins(8, 7, 7, 8)
         layout.setSpacing(6)
         layout.addLayout(header)
+
+        items: list[tuple[time | None, _Item]] = []  # with the time it starts, if it has one
         for event in events:
             if event.occurs_on(day):
                 kind = "event" if event.is_editable else "external"
                 detail = event_time_on(event, day) + (", done" if event.done else "")
                 item = _Item(event.title, detail, kind)
                 self._forward(item, lambda event=event: self.event_requested.emit(event))
-                layout.addWidget(item)
+                started_earlier = event.start.date() < day
+                start = time.min if started_earlier else event.start.time()
+                items.append((None if event.all_day else start, item))
         for request in time_off:
             if request.occurs_on(day):
                 item = _Item(request.member.name, "On PTO", "pto")
                 self._forward(item, lambda request=request: self.pto_requested.emit(request))
-                layout.addWidget(item)
+                items.append((None, item))
         for task in tasks:
             if task.due_date == day:
                 overdue = task.is_overdue(self._today)
@@ -215,11 +242,11 @@ class WeekView(QFrame):
                     detail = "Task completed"
                 else:
                     detail = "Task overdue" if overdue else "Task due"
-                if time := self._times.get(task.id):
-                    detail = f"{time}, {detail.lower()}"
+                if times := self._times.get(task.id):
+                    detail = f"{times}, {detail.lower()}"
                 item = _Item(task.title, detail, "overdue" if overdue else "task")
                 self._forward(item, lambda task_id=task.id: self.task_requested.emit(task_id))
-                layout.addWidget(item)
+                items.append((self._starts.get(task.id), item))
         for escalation in escalations:
             if escalation.due_date == day and not escalation.is_resolved:
                 overdue = escalation.is_overdue(self._today)
@@ -233,26 +260,44 @@ class WeekView(QFrame):
                     item,
                     lambda escalation=escalation: self.escalation_requested.emit(escalation),
                 )
-                layout.addWidget(item)
-        for item, session in self._coaching_items(day, sessions):
+                items.append((None, item))
+        for start, item, session in self._coaching_items(day, sessions):
             self._forward(item, lambda session=session: self.coaching_requested.emit(session))
+            items.append((start, item))
+
+        # What has a time comes first, in the order of the day.
+        timed = sorted((each for each in items if each[0] is not None), key=lambda each: each[0])
+        for _, item in timed + [each for each in items if each[0] is None]:
             layout.addWidget(item)
-        layout.addStretch()
+        if is_today and timed:
+            self._timed_today = timed
+            self._now_line = _NowLine()
+            layout.addWidget(self._now_line)
+            self.update_now()
+        if items:
+            layout.addStretch()
+        else:
+            nothing = QLabel("Nothing planned", objectName="nothing")
+            nothing.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            nothing.setWordWrap(True)
+            layout.addWidget(nothing, stretch=1)
         return frame
 
     def _coaching_items(
         self, day: date, sessions: list[CoachingSession]
-    ) -> list[tuple["_Item", CoachingSession]]:
-        """Create the day's sessions and the open actions that are due."""
+    ) -> list[tuple[time | None, "_Item", CoachingSession]]:
+        """Create the day's sessions and the open actions that are due, with their times."""
         items = []
         for session in sessions:
             name = session.member.name if session.member else session.title
             if session.member and session.day == day:
                 logged = session.status(self._today) == SessionStatus.LOGGED
                 detail = f"{session.type}, logged" if logged else session.type.value
-                if not session.is_past and (time := self._times.get(session.task_id)):
-                    detail = f"{time}, {detail.lower()}"
-                items.append((_Item(name, detail, "event"), session))
+                start = None
+                if not session.is_past and (times := self._times.get(session.task_id)):
+                    detail = f"{times}, {detail.lower()}"
+                    start = self._starts[session.task_id]
+                items.append((start, _Item(name, detail, "event"), session))
             for action in session.actions:
                 if action.due_date == day and not action.done:
                     overdue = action.is_overdue(self._today)
@@ -261,7 +306,7 @@ class WeekView(QFrame):
                         "Action overdue" if overdue else "Action due",
                         "overdue" if overdue else "task",
                     )
-                    items.append((item, session))
+                    items.append((None, item, session))
         return items
 
     @staticmethod
@@ -285,3 +330,30 @@ class _Item(ClickableFrame):
         layout.setSpacing(1)
         for text, name in ((detail, "itemDetail"), (title, "itemTitle")):
             layout.addWidget(plain_label(text, name, wrap=True))
+
+
+class _NowLine(QWidget):
+    """A line with the current time, between what has started and what is still to come."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._time = ""
+        self.setFixedHeight(16)
+
+    def show_time(self, text: str) -> None:
+        if text != self._time:
+            self._time = text
+            self.setAccessibleName(f"Now {text}")
+            self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(0, 7, self.width(), 2, QColor(YELLOW))
+        label = QRect(self.width() - 38, 0, 38, 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(YELLOW))
+        painter.drawRoundedRect(label, 6, 6)
+        painter.setPen(QColor(INK))
+        painter.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        painter.drawText(label, Qt.AlignmentFlag.AlignCenter, self._time)

@@ -35,9 +35,9 @@ from taskhub.ui.icons import pixmap
 from taskhub.ui.theme import (
     CORAL,
     CREAM,
-    MINT,
+    HOVER,
     MUTED,
-    PRIORITY_COLORS,
+    NAVY,
     RAISED,
     STATUS_COLORS,
     YELLOW,
@@ -393,6 +393,7 @@ class TaskCard(Lifting, ClickableFrame):
         self.setAccessibleName(f"{task.full_title}, {task.priority} priority, {task.status}")
 
         done = task.status == Status.COMPLETED
+        overdue = task.is_overdue(today)
         self.setProperty("done", done)
 
         labels = QHBoxLayout()
@@ -407,38 +408,50 @@ class TaskCard(Lifting, ClickableFrame):
         layout.addLayout(labels)
         layout.addWidget(plain_label(task.full_title, "cardTitle", wrap=True))
 
+        details = QVBoxLayout()
+        details.setSpacing(6)
         if open_work:
             label = plain_label(describe_open_work(task.tracks, open_work), "openWork", wrap=True)
-            layout.addLayout(_detail("inbox", YELLOW, label))
+            details.addLayout(_detail("inbox", YELLOW, label))
         if task.calendar_changed:
             label = plain_label("Changed in your calendar", "openWork", wrap=True)
-            layout.addLayout(_detail("calendar", YELLOW, label))
+            details.addLayout(_detail("calendar", YELLOW, label))
         if task.waiting:
             label = plain_label("Waiting for someone else", "cardDetail", wrap=True)
-            layout.addLayout(_detail("users", MUTED, label))
+            details.addLayout(_detail("users", MUTED, label))
         if task.due_date:
-            overdue = task.is_overdue(today)
             prefix = "Overdue: was due" if overdue else "Due"
             label = QLabel(f"{prefix} {format_date(task.due_date, today)}", objectName="cardDetail")
             label.setProperty("overdue", overdue)
-            layout.addLayout(
+            details.addLayout(
                 _detail("alert" if overdue else "clock", CORAL if overdue else MUTED, label)
             )
         if task.repeat != Repeat.NEVER:
             text = REPEAT_LABELS[task.repeat].replace("Every", "Repeats every")
             if task.next_repeat:
                 text = f"Returns to To Do on {format_date(task.next_repeat, today)}"
-            layout.addLayout(
+            details.addLayout(
                 _detail("repeat", MUTED, plain_label(text, "cardDetail", wrap=True))
             )
+        if details.count():
+            line = QFrame(objectName="cardLine")
+            line.setFixedHeight(1)
+            layout.addSpacing(2)
+            layout.addWidget(line)
+            layout.addLayout(details)
 
         self.actions: QWidget | None = None  # created when first needed
-        accent = MINT if done else PRIORITY_COLORS[task.priority]
-        self.set_surface(accent, RAISED, (12, 11, 12, 12))
+        # Only what is late has a colour of its own, so that it stands out.
+        self.set_surface(
+            CORAL if overdue else HOVER,
+            NAVY if done else RAISED,
+            (12, 11, 12, 12),
+            strength=0.24 if overdue else 0.5,
+            is_flat=done,
+        )
 
     def _create_actions(self) -> None:
-        # Takes the place of the priority, so that the title stays readable. The card
-        # still shows the priority as its colour.
+        # Takes the place of the priority, so that the title stays readable.
         self.actions = QWidget(self)
         layout = QHBoxLayout(self.actions)
         layout.setContentsMargins(0, 0, 0, 0)

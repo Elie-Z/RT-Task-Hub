@@ -1,7 +1,10 @@
 """Small building blocks shared by the pages."""
 
+from collections.abc import Callable
+from functools import cache
+
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
@@ -115,10 +118,22 @@ class Lifting:
     _SHADOW = 5  # room below the surface
 
     def set_surface(
-        self, accent: str, fill: str, padding: tuple[int, int, int, int], radius: int = 10
+        self,
+        accent: str,
+        fill: str,
+        padding: tuple[int, int, int, int],
+        radius: int = 10,
+        strength: float = 0.13,
+        is_flat: bool = False,
     ) -> None:
-        """Set the colours, and the space (left, top, right, bottom) around the content."""
+        """Set the colours, and the space (left, top, right, bottom) around the content.
+
+        `strength` is how much of the accent is mixed in. A flat surface looks finished
+        with: it has no shadow or light until the mouse reaches it.
+        """
         self._accent = accent
+        self._strength = strength
+        self._is_flat = is_flat
         self._fill = fill
         self._padding = padding
         self._radius = radius
@@ -157,21 +172,46 @@ class Lifting:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = QRectF(self.surface()).adjusted(0.5, 0.5, -0.5, -0.5)
-        if amount:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, round(30 * amount)))
-            for step in range(1, self._SHADOW + 1):
-                shadow = area.translated(0, step).adjusted(step - 1, 0, 1 - step, 0)
-                painter.drawRoundedRect(shadow, self._radius, self._radius)
+        depth = amount if self._is_flat else 0.55 + 0.45 * amount
+        if depth:
+            painter.setOpacity(depth)
+            self._draw_shadow(painter)
+            painter.setOpacity(1)
 
         fill = mix(self._fill, HOVER, 0.35 * amount).name()
         gradient = QLinearGradient(area.topLeft(), QPointF(area.center().x(), area.bottom()))
-        gradient.setColorAt(0, mix(fill, self._accent, 0.13))
+        gradient.setColorAt(0, mix(fill, self._accent, self._strength))
         gradient.setColorAt(1, QColor(fill))
         marked = self.hasFocus() or self.property("selected")
         painter.setPen(QColor(YELLOW) if marked else mix(LINE, self._accent, 0.6 * amount))
         painter.setBrush(gradient)
         painter.drawRoundedRect(area, self._radius, self._radius)
+        if not (self._is_flat or marked):
+            painter.setPen(mix(fill, CREAM, 0.18))
+            painter.drawLine(
+                QPointF(area.left() + self._radius, area.top()),
+                QPointF(area.right() - self._radius, area.top()),
+            )
+
+    def _draw_shadow(self, painter: QPainter) -> None:
+        """Draw the ready-made shadow: its two ends, and its middle stretched between them."""
+        ratio = self.devicePixelRatioF()
+        image = _shadow(self._radius, self._SHADOW, ratio)
+        end = self._radius + self._SHADOW
+        height = image.height() / ratio
+        surface = self.surface()
+        top = surface.bottom() + 1 + self._SHADOW - height
+        left, width = surface.left(), surface.width()
+        for x, part, source, source_width in (
+            (left, end, 0, end),
+            (left + end, width - 2 * end, end, 2),
+            (left + width - end, end, end + 2, end),
+        ):
+            painter.drawPixmap(
+                QRectF(x, top, part, height),
+                image,
+                QRectF(source * ratio, 0, source_width * ratio, image.height()),
+            )
 
     def _show_lift(self) -> None:
         raised_by = round(self._LIFT * self._lift.value)
@@ -190,13 +230,37 @@ class Lifting:
         )
 
 
+@cache
+def _shadow(radius: int, reach: int, ratio: float) -> QPixmap:
+    """Return the bottom part of a soft shadow. Drawing it once keeps every card cheap."""
+    width, height = 2 * (radius + reach) + 2, radius + reach
+    image = QPixmap(round(width * ratio), round(height * ratio))
+    image.setDevicePixelRatio(ratio)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(0, 0, 0, 32))
+    for step in range(1, reach + 1):
+        painter.drawRoundedRect(
+            QRectF(step - 1, -height, width - 2 * (step - 1), height + radius + step),
+            radius,
+            radius,
+        )
+    painter.end()
+    return image
+
+
 class CountingLabel(QLabel):
     """A number that counts to each new value. `text` is always the real value."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, on_step: Callable[[], None] = lambda: None) -> None:
         super().__init__("0", objectName=name)
-        self.setMinimumWidth(48)
-        self._shown = Glide(self, motion.PROGRESS_MS)
+        self._shown = Glide(self, motion.PROGRESS_MS, on_step=lambda: (self.update(), on_step()))
+
+    def shown(self) -> float:
+        """What is visible at this moment, which may still be on its way."""
+        return self._shown.value
 
     def show_number(self, number: int) -> None:
         self.setText(str(number))
@@ -209,7 +273,10 @@ class CountingLabel(QLabel):
 
 
 class ProgressRing(QWidget):
-    """A percentage as a ring that moves smoothly to a new value."""
+    """A percentage as a ring that moves smoothly to a new value.
+
+    A dimmer part after it shows what has been started.
+    """
 
     _WIDTH = 9
 
@@ -217,16 +284,18 @@ class ProgressRing(QWidget):
         super().__init__()
         self._value = 0
         self._shown = Glide(self, motion.PROGRESS_MS)
+        self._started = Glide(self, motion.PROGRESS_MS)
         self.setFixedSize(96, 96)
         self.setAccessibleName("0% completed")
 
     def value(self) -> int:
         return self._value
 
-    def set_value(self, percent: int) -> None:
+    def set_value(self, percent: int, started: int = 0) -> None:
         self._value = percent
         self.setAccessibleName(f"{percent}% completed")
         self._shown.to(percent)
+        self._started.to(started)
 
     def paintEvent(self, event) -> None:
         shown = self._shown.value
@@ -237,12 +306,16 @@ class ProgressRing(QWidget):
         painter.setPen(QPen(QColor(NAVY), self._WIDTH))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(ring)
-        if shown > 0:
-            pen = QPen(QColor(YELLOW), self._WIDTH)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            # Angles are in sixteenths of a degree; negative is clockwise.
-            painter.drawArc(ring, 90 * 16, round(-shown * 3.6 * 16))
+        for color, percent in (
+            (mix(NAVY, YELLOW, 0.4), shown + self._started.value if self._started.value else 0),
+            (QColor(YELLOW), shown),
+        ):
+            if percent > 0:
+                pen = QPen(color, self._WIDTH)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(pen)
+                # Angles are in sixteenths of a degree; negative is clockwise.
+                painter.drawArc(ring, 90 * 16, round(-percent * 3.6 * 16))
         painter.setPen(QColor(CREAM))
         painter.setFont(QFont(DISPLAY_FONT, 17, QFont.Weight.DemiBold))
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, f"{round(shown)}%")
@@ -327,6 +400,34 @@ def icon_chip(name: str, color: str, size: int = 34) -> QLabel:
     chip.setFixedSize(size, size)
     chip.setStyleSheet(f"background: {tint(color)}; border-radius: {size // 4 + 1}px;")
     return chip
+
+
+def chip_width(text: str, font: QFont) -> int:
+    return QFontMetrics(_chip_font(font)).horizontalAdvance(text) + 16
+
+
+def paint_chip(painter: QPainter, area: QRect, text: str, color: str) -> None:
+    """Draw a coloured label like `tag`, for places that have no room for widgets."""
+    painter.setFont(_chip_font(painter.font()))
+    metrics = painter.fontMetrics()
+    width = min(metrics.horizontalAdvance(text) + 16, area.width())
+    chip = QRect(area.left(), area.center().y() - 10, width, 21)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    background = QColor(color)
+    background.setAlphaF(0.14)
+    painter.setBrush(background)
+    painter.drawRoundedRect(chip, 8, 8)
+    painter.setPen(QColor(color))
+    text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, width - 12)
+    painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, text)
+
+
+def _chip_font(base: QFont) -> QFont:
+    font = QFont(base)
+    font.setPointSizeF(8.5)
+    font.setWeight(QFont.Weight.Bold)
+    return font
 
 
 def picture(image: QPixmap) -> QLabel:

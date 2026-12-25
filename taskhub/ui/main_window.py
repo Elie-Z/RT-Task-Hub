@@ -48,7 +48,7 @@ from taskhub.ui.reminders import ReminderBar
 from taskhub.ui.sidebar import Sidebar
 from taskhub.ui.task_dialog import TaskDialog
 from taskhub.ui.team_page import TeamPage
-from taskhub.ui.theme import CREAM, INK, NAVY
+from taskhub.ui.theme import CREAM, GROUND, INK
 from taskhub.ui.widgets import button
 
 _DAY_CHECK_INTERVAL_MS = 60_000
@@ -197,7 +197,7 @@ class MainWindow(QMainWindow):
 
     def _show_page(self, index: int) -> None:
         if index != self.pages.currentIndex():
-            change_page(self.pages, lambda: self.pages.setCurrentIndex(index), NAVY)
+            change_page(self.pages, lambda: self.pages.setCurrentIndex(index), GROUND)
         today = f"{self._today:%A} {self._today.day} {self._today:%B %Y}"
         title, subtitle = (
             ("Dashboard", f"{APP_NAME}  ·  {today}"),
@@ -409,6 +409,8 @@ class MainWindow(QMainWindow):
     def _check_for_new_day(self) -> None:
         if date.today() != self._today and not self._is_busy():
             self._start_day()
+        else:
+            self.dashboard.week.update_now()
 
     def _start_day(self) -> None:
         week = self.dashboard.week

@@ -24,6 +24,7 @@ _WIDTH = 216
 _COMPACT_WIDTH = 72
 _MARK_SIZE = 40
 _LOGO_SIZE = QSize(172, 34)  # the most space a company logo can take up
+_EMBLEM_SIZE = QSize(38, 38)  # the same in the compact sidebar
 
 _PAGES = (
     ("Dashboard", "grid"),
@@ -73,7 +74,7 @@ class Sidebar(QFrame):
         self._buttons += [categories_button, calendars_button]
 
         self._product_name = _create_product_name()
-        self._logo = _create_logo(self.devicePixelRatioF())
+        self._logo, self._emblem = _create_logos(self.devicePixelRatioF())
         # Whatever only fits when the sidebar has its full width.
         self._wide_only = [
             self._product_name,
@@ -111,6 +112,9 @@ class Sidebar(QFrame):
             self._logo.setContentsMargins(10, 0, 0, 10)
             self._wide_only.append(self._logo)
             layout.addWidget(self._logo)
+        if self._emblem:
+            self._emblem.hide()
+            layout.addWidget(self._emblem, alignment=Qt.AlignmentFlag.AlignHCenter)
         version.setContentsMargins(12, 0, 0, 0)
         layout.addWidget(version)
 
@@ -148,6 +152,8 @@ class Sidebar(QFrame):
         self.setFixedWidth(_COMPACT_WIDTH if compact else _WIDTH)
         for widget in self._wide_only:
             widget.setVisible(not compact)
+        if self._emblem:
+            self._emblem.setVisible(compact)
         for button in self._buttons:
             button.set_compact(compact)
 
@@ -205,19 +211,33 @@ def _create_product_name() -> QWidget:
     return name
 
 
-def _create_logo(ratio: float) -> QLabel | None:
+def _create_logos(ratio: float) -> tuple[QLabel | None, QLabel | None]:
+    """Create the company's logo for the full sidebar and for the compact one."""
     logo = QPixmap(str(logo_path()))  # empty if the file is missing or unreadable
+    if not logo.isNull():
+        # Only a logo that is not wide stays readable in the compact sidebar.
+        is_wide = logo.width() > 1.5 * logo.height()
+        emblem = None if is_wide else _logo_label(logo, _EMBLEM_SIZE, ratio, "emblem")
+        return _logo_label(logo, _LOGO_SIZE, ratio, "logo"), emblem
+    logo = QPixmap(str(INCLUDED_LOGO))
     if logo.isNull():
-        logo = QPixmap(str(INCLUDED_LOGO))
-    if logo.isNull():
-        return None
+        return None, None
+    # The included logo starts with a round emblem that is as wide as the logo is high.
+    emblem = logo.copy(0, 0, logo.height(), logo.height())
+    return (
+        _logo_label(logo, _LOGO_SIZE, ratio, "logo"),
+        _logo_label(emblem, _EMBLEM_SIZE, ratio, "emblem"),
+    )
+
+
+def _logo_label(logo: QPixmap, size: QSize, ratio: float, name: str) -> QLabel:
     # Drawn at the screen's full resolution, so it stays sharp when scaled.
     logo = logo.scaled(
-        _LOGO_SIZE * ratio,
+        size * ratio,
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
     logo.setDevicePixelRatio(ratio)
     label = picture(logo)
-    label.setObjectName("logo")
+    label.setObjectName(name)
     return label

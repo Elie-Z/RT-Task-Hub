@@ -68,7 +68,7 @@ def correction(member, **details):
 
 def rows(table):
     return [
-        [table.item(row, column).text() for column in range(table.columnCount())]
+        [table.item(row, column).text() for column in range(table.columnCount() - 1)]
         for row in range(table.rowCount())
     ]
 

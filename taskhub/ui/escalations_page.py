@@ -27,13 +27,13 @@ from taskhub.ui.record_dialog import (
     priority_choice,
 )
 from taskhub.ui.record_table import RecordTable, record_panel
-from taskhub.ui.theme import APRICOT, CORAL, MINT, PRIORITY_COLORS, SKY
+from taskhub.ui.theme import APRICOT, CORAL, MINT, MUTED, PRIORITY_COLORS, SKY
 from taskhub.ui.widgets import button
 
 _STATUS_COLORS = {
     EscalationStatus.OPEN: APRICOT,
     EscalationStatus.IN_PROGRESS: SKY,
-    EscalationStatus.WAITING: None,
+    EscalationStatus.WAITING: MUTED,
     EscalationStatus.RESOLVED: MINT,
 }
 
@@ -53,25 +53,32 @@ class EscalationsPage(QWidget):
 
         self.table = RecordTable(
             ("Client", "Issue", "Next step", "Due", "Priority", "Status", "Opened"),
-            flexible=("Client", "Issue", "Next step"),
+            flexible=("Issue", "Next step"),
+            empty_text="No open escalations",
+            row_height=56,
         )
+        self.table.show_below(1, (0, 6))  # the client and the date below the issue
         self.table.open_requested.connect(self.open)
-        self.table.itemSelectionChanged.connect(self._update_controls)
         self.summary = QLabel(objectName="secondary")
         self.show_resolved = QCheckBox("Show resolved")
         self.show_resolved.toggled.connect(self._show_records)
         self.add_button = button("Add escalation", "plus")
         self.add_button.clicked.connect(self.add)
         self.status_buttons = {
-            EscalationStatus.RESOLVED: button("Resolve", "check"),
-            EscalationStatus.IN_PROGRESS: button("Start", "progress"),
-            EscalationStatus.WAITING: button("Mark as waiting", "clock"),
-            EscalationStatus.OPEN: button("Mark as open", "flag"),
-        }
-        for status, status_button in self.status_buttons.items():
-            status_button.clicked.connect(
-                lambda _=False, status=status: self._set_status(status)
+            status: self.table.add_action(
+                text,
+                icon_name,
+                lambda escalation, status=status: self._set_status(escalation, status),
+                lambda escalation, status=status: escalation.status != status,
             )
+            for status, text, icon_name in (
+                (EscalationStatus.RESOLVED, "Resolve", "check"),
+                (EscalationStatus.IN_PROGRESS, "Start", "progress"),
+                (EscalationStatus.WAITING, "Mark as waiting", "clock"),
+                (EscalationStatus.OPEN, "Mark as open", "flag"),
+            )
+        }
+        self.table.add_action("Edit", "edit", self.open)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 4, 24, 24)
@@ -81,7 +88,6 @@ class EscalationsPage(QWidget):
                 self.summary,
                 (self.show_resolved, self.add_button),
                 self.table,
-                tuple(self.status_buttons.values()),
             )
         )
 
@@ -116,8 +122,8 @@ class EscalationsPage(QWidget):
         clients = {e.client for e in self._escalations.list_all() if e.client}
         return sorted(clients, key=str.casefold)
 
-    def _set_status(self, status: EscalationStatus) -> None:
-        self._escalations.save(replace(self.table.selected_record(), status=status))
+    def _set_status(self, escalation: Escalation, status: EscalationStatus) -> None:
+        self._escalations.save(replace(escalation, status=status))
         self.changed.emit()
 
     def _show_records(self) -> None:
@@ -127,7 +133,6 @@ class EscalationsPage(QWidget):
             if self.show_resolved.isChecked() or not escalation.is_resolved
         ]
         self.table.show_records(shown, [self._cells(e) for e in shown])
-        self._update_controls()
 
     def _cells(self, escalation: Escalation) -> list[tuple[str, str | None]]:
         due = ("", None)
@@ -145,13 +150,8 @@ class EscalationsPage(QWidget):
             due,
             (escalation.priority.value, PRIORITY_COLORS[escalation.priority]),
             (status, _STATUS_COLORS[escalation.status]),
-            (format_date(escalation.opened_on, self._today), None),
+            (f"Since {format_date(escalation.opened_on, self._today)}", None),
         ]
-
-    def _update_controls(self) -> None:
-        escalation = self.table.selected_record()
-        for status, status_button in self.status_buttons.items():
-            status_button.setEnabled(escalation is not None and escalation.status != status)
 
 
 class EscalationDialog(RecordDialog):

@@ -89,10 +89,11 @@ def card_for(window, task_id):
 
 
 def figures(window):
+    """All tasks, those in progress, the completed ones and the overdue ones."""
     page = window.dashboard
-    return tuple(
-        int(label.text()) for label in (page.total, page.in_progress, page.completed, page.overdue)
-    )
+    groups = (page.overdue, page.in_progress, page.to_do, page.completed)
+    total = sum(group.count() for group in groups)
+    return total, page.in_progress.count(), page.completed.count(), page.overdue.count()
 
 
 def during_dialog(action):
@@ -432,6 +433,31 @@ def test_company_logo_is_scaled_to_fit(app, db_path):
         size = window.findChild(QLabel, "logo").pixmap().deviceIndependentSize().toSize()
         assert (size.width(), size.height()) == (172, 17)
         window.deleteLater()
+
+
+def test_logo_stays_visible_in_a_narrow_window(app, db_path, tmp_path, monkeypatch):
+    def save(path, width):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = QPixmap(width, 100)
+        image.fill("red")
+        image.save(str(path))
+
+    def shown(window):
+        names = ("logo", "emblem")
+        return [n for n in names if (w := window.findChild(QLabel, n)) and not w.isHidden()]
+
+    included = tmp_path / "included.png"
+    save(included, 500)
+    monkeypatch.setattr(sidebar, "INCLUDED_LOGO", included)
+    for own_width, expected in ((None, ["emblem"]), (500, []), (100, ["emblem"])):
+        if own_width:
+            save(logo_path(), own_width)
+        with closing(open_database(db_path)) as conn:
+            window = create_window(conn)
+            assert shown(window) == ["logo"]
+            window.sidebar.set_compact(True)
+            assert shown(window) == expected
+            window.close()
 
 
 def test_included_logo_is_shown_unless_the_user_has_one(app, db_path, tmp_path, monkeypatch):

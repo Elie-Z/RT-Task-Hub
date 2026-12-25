@@ -610,4 +610,4 @@ def test_session_is_handed_to_outlook_and_recognized_when_it_returns(
     window.refresh()
     assert [s.task_id for s in coaching.list_all()] == [task.id]
     assert not page.outlook_button.isEnabled()
-    assert page.outlook_button.toolTip() == "Already in your calendar"
+    assert page.outlook_button.isHidden()  # it is in the calendar already

@@ -35,15 +35,15 @@ To verify a download, compare the result of this PowerShell command with
 `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\RTEM-Task-Hub-Setup-1.4.0.exe -Algorithm SHA256
+Get-FileHash .\RTEM-Task-Hub-Setup-1.5.0.exe -Algorithm SHA256
 ```
 
 ## What it does
 
-- **Dashboard:** total, in-progress, completed and overdue tasks, overall and
-  per-category progress, and the open tasks that come next.
+- **Dashboard:** one mark for every task, grouped as overdue, in progress, to do and
+  completed, with overall and per-category progress and the open tasks that come next.
 - **Week calendar:** events, task due dates, approved PTO, coaching sessions, and the
-  escalations and coaching actions that are due.
+  escalations and coaching actions that are due. A line in today's column shows the time.
 - **Reminders:** a bar in the window and a Windows notification. The application
   must be running (minimized is fine). A reminder missed while it was closed is
   shown at the next start if the event is not over.
@@ -64,7 +64,8 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.4.0.exe -Algorithm SHA256
 - **Repeating tasks and history:** a completed task can return every day, weekday,
   week or month. Each completion is recorded, and whether it was late.
 - **Team:** the RT list, PTO requests (review, approve, mark as plotted) and time
-  corrections (validate or reject).
+  corrections (validate or reject). Here and on the next two pages, the row under the
+  mouse shows what can be done with it.
 - **Coaching:** check-ins and coaching sessions with each RT, with discussion notes
   before, a log after, and an action plan with due dates.
 - **Escalations:** client, issue, next step, due date, priority and status.
@@ -92,7 +93,8 @@ The names in these pictures are invented.
 
 Version 1.0 was the first stable release, 1.1 brought the current design, 1.2 added
 coaching, important links and a livelier interface, 1.3 joined coaching and
-escalations with the board and with Outlook, and 1.4 added meetings. Everything listed above is available.
+escalations with the board and with Outlook, 1.4 added meetings,
+and 1.5 refined the design. Everything listed above is available.
 
 **Planned, not available yet:**
 
@@ -218,7 +220,7 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
    the next time they open the application, so publish only what has been tested:
 
    ```powershell
-   gh release create v1.4.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.4.0" --notes "What is new"
+   gh release create v1.5.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.5.0" --notes "What is new"
    ```
 
 Keep the `--self-check` option, the file names and the ZIP layout as they are:
