@@ -199,7 +199,8 @@ class WeekView(QFrame):
         for event in events:
             if event.occurs_on(day):
                 kind = "event" if event.is_editable else "external"
-                item = _Item(event.title, event_time_on(event, day), kind)
+                detail = event_time_on(event, day) + (", done" if event.done else "")
+                item = _Item(event.title, detail, kind)
                 self._forward(item, lambda event=event: self.event_requested.emit(event))
                 layout.addWidget(item)
         for request in time_off:

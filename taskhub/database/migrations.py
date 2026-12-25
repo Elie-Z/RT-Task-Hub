@@ -461,6 +461,10 @@ def _add_session_import(connection: sqlite3.Connection) -> None:
     )
 
 
+def _add_meeting_completion(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE events ADD COLUMN done INTEGER NOT NULL DEFAULT 0")
+
+
 MIGRATIONS = (
     _create_initial_schema,
     _insert_starter_data,
@@ -473,6 +477,7 @@ MIGRATIONS = (
     _add_coaching,
     _link_records_to_tasks,
     _add_session_import,
+    _add_meeting_completion,
 )
 
 

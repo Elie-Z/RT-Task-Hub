@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 
 from taskhub.core.events import REMINDER_GRACE, CalendarEvent, ExternalCalendar
@@ -23,12 +24,14 @@ _SAME_EVENT = """
 _SELECT_EVENTS = f"""
     SELECT * FROM (
         SELECT id, title, starts_at, ends_at, all_day, notes, NULL AS location,
-               reminder_minutes, NULL AS calendar, NULL AS uid, NULL AS task_id
+               reminder_minutes, NULL AS calendar, NULL AS uid, NULL AS task_id,
+               done, '' AS occurrence
         FROM events
         UNION ALL
         SELECT NULL, external_events.title, starts_at, ends_at, all_day, NULL, location,
                calendars.reminder_minutes, calendars.name,
-               calendars.id || '|' || external_events.uid, event_links.task_id
+               calendars.id || '|' || external_events.uid, event_links.task_id,
+               0, external_events.occurrence
         FROM external_events
         JOIN calendars ON calendars.id = external_events.calendar_id
         LEFT JOIN event_links ON event_links.uid = external_events.uid
@@ -81,6 +84,36 @@ class CalendarRepository:
             """,
             (*_event_values(event), event_id),
         )
+
+    def save_meeting(self, event: CalendarEvent, notes: str | None, done: bool) -> None:
+        """Store the notes of an event and whether it is done.
+
+        An event from a synced calendar becomes an event of the user for that, since synced
+        ones are replaced with every sync. It still follows its calendar, and it stays when
+        the calendar no longer has it.
+        """
+        with transaction(self._connection):
+            event_id = event.id if event.is_editable else self._adopt(event)
+            self._connection.execute(
+                "UPDATE events SET notes = ?, done = ? WHERE id = ?", (notes, done, event_id)
+            )
+
+    def _adopt(self, event: CalendarEvent) -> int:
+        # It may have changed in its calendar since it was read.
+        row = self._connection.execute(
+            f"{_SELECT_EVENTS} WHERE id IS NULL AND uid = ? AND occurrence IS ?",
+            (event.uid, event.occurrence),
+        ).fetchone()
+        event = _to_event(row) if row else event
+        event_id = self.add_event(event)
+        self._connection.execute(
+            """
+            INSERT OR IGNORE INTO shown_reminders (reminder, shown_at)
+            SELECT ?, shown_at FROM shown_reminders WHERE reminder = ?
+            """,
+            (_reminder_key(replace(event, id=event_id)), _reminder_key(event)),
+        )
+        return event_id
 
     def delete_event(self, event_id: int) -> None:
         self._connection.execute("DELETE FROM events WHERE id = ?", (event_id,))
@@ -223,15 +256,18 @@ class CalendarRepository:
                 (_to_text(now - _KEEP_SHOWN_REMINDERS),),
             )
             for event in due:
-                source = f"event|{event.id}" if event.is_editable else f"calendar|{event.uid}"
-                key = f"{source}|{_to_text(event.start)}|{event.reminder_minutes}"
                 cursor = self._connection.execute(
                     "INSERT OR IGNORE INTO shown_reminders (reminder, shown_at) VALUES (?, ?)",
-                    (key, _to_text(now)),
+                    (_reminder_key(event), _to_text(now)),
                 )
                 if cursor.rowcount:
                     new.append(event)
         return new
+
+
+def _reminder_key(event: CalendarEvent) -> str:
+    source = f"event|{event.id}" if event.is_editable else f"calendar|{event.uid}"
+    return f"{source}|{_to_text(event.start)}|{event.reminder_minutes}"
 
 
 def _event_values(event: CalendarEvent) -> tuple:
@@ -263,4 +299,6 @@ def _to_event(row: sqlite3.Row) -> CalendarEvent:
         calendar=row["calendar"],
         uid=row["uid"],
         task_id=row["task_id"],
+        occurrence=row["occurrence"],
+        done=bool(row["done"]),
     )

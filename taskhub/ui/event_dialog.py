@@ -43,6 +43,7 @@ class EventDialog(QDialog):
         day: date,
         event: CalendarEvent | None = None,
         in_calendar: bool = False,
+        start: time = time(9),
     ) -> None:
         super().__init__(parent)
         self.delete_confirmed = False
@@ -100,9 +101,9 @@ class EventDialog(QDialog):
         if event:
             self._load(event)
         else:
-            start = datetime.combine(day, time(9))
-            self.start.setDateTime(QDateTime(start))
-            self.end.setDateTime(QDateTime(start + timedelta(minutes=30)))
+            starts_at = datetime.combine(day, start)
+            self.start.setDateTime(QDateTime(starts_at))
+            self.end.setDateTime(QDateTime(starts_at + timedelta(minutes=30)))
             self.reminder.setCurrentIndex(self.reminder.findData(15))
 
         self._last_start = self.start.dateTime()

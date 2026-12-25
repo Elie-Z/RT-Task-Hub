@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from taskhub import APP_NAME, __version__
-from taskhub.config import logo_path
+from taskhub.config import INCLUDED_LOGO, logo_path
 from taskhub.ui import motion
 from taskhub.ui.icon import draw_icon
 from taskhub.ui.icons import icon
@@ -23,11 +23,12 @@ from taskhub.ui.widgets import FadingButton, picture, set_state
 _WIDTH = 216
 _COMPACT_WIDTH = 72
 _MARK_SIZE = 40
-_LOGO_SIZE = QSize(150, 24)  # the most space a company logo can take up
+_LOGO_SIZE = QSize(172, 34)  # the most space a company logo can take up
 
 _PAGES = (
     ("Dashboard", "grid"),
     ("Board", "columns"),
+    ("Meetings", "clock"),
     ("Team", "users"),
     ("Coaching", "chat"),
     ("Escalations", "flag"),
@@ -107,7 +108,7 @@ class Sidebar(QFrame):
         layout.addWidget(calendars_button)
         layout.addStretch()
         if self._logo:
-            self._logo.setContentsMargins(12, 0, 0, 8)
+            self._logo.setContentsMargins(10, 0, 0, 10)
             self._wide_only.append(self._logo)
             layout.addWidget(self._logo)
         version.setContentsMargins(12, 0, 0, 0)
@@ -132,8 +133,11 @@ class Sidebar(QFrame):
         else:
             self._marker.setGeometry(target)
 
+    def show_open_meetings(self, count: int) -> None:
+        self._buttons[2].show_count(count)
+
     def show_open_work(self, team: int, coaching: int, escalations: int) -> None:
-        for button, count in zip(self._buttons[2:5], (team, coaching, escalations), strict=True):
+        for button, count in zip(self._buttons[3:6], (team, coaching, escalations), strict=True):
             button.show_count(count)
 
     def set_compact(self, compact: bool) -> None:
@@ -203,6 +207,8 @@ def _create_product_name() -> QWidget:
 
 def _create_logo(ratio: float) -> QLabel | None:
     logo = QPixmap(str(logo_path()))  # empty if the file is missing or unreadable
+    if logo.isNull():
+        logo = QPixmap(str(INCLUDED_LOGO))
     if logo.isNull():
         return None
     # Drawn at the screen's full resolution, so it stays sharp when scaled.

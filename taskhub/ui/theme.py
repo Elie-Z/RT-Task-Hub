@@ -295,6 +295,9 @@ QCheckBox:focus { color: $yellow; }
 #openWork { color: $yellow; font-size: 9pt; font-weight: 600; }
 #tag { border-radius: 8px; font-size: 8pt; font-weight: 700; padding: 2px 8px; }
 
+/* Meetings */
+#freeSlot { border: 1px dashed $line; border-radius: 14px; }
+
 /* Important links */
 #error { color: $coral; font-weight: 600; }
 

@@ -134,7 +134,7 @@ def test_unchanged_cards_are_kept(window, tasks):
 
 def test_nothing_runs_while_idle(window):
     window.page_buttons.button(0).click()
-    window.page_buttons.button(5).click()
+    window.page_buttons.button(6).click()
     window.page_buttons.button(1).click()
     QTest.qWait(SETTLED_MS)
     assert running(window) == []
@@ -224,13 +224,13 @@ def test_ticking_a_task_on_the_dashboard_completes_it_once(window, tasks):
 
 def test_the_marker_follows_the_current_page(window):
     marker = window.sidebar._marker
-    for index in (4, 0, 3):
+    for index in (5, 0, 4):
         window.page_buttons.button(index).click()
         QTest.qWait(400)
         assert marker.geometry() == window.page_buttons.button(index).geometry()
     window.resize(900, 700)
     QTest.qWait(50)
-    assert marker.geometry() == window.page_buttons.button(3).geometry()
+    assert marker.geometry() == window.page_buttons.button(4).geometry()
 
 
 def test_clicks_reach_the_new_page_while_it_appears(window):

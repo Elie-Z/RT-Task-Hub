@@ -60,7 +60,7 @@ def tasks(connection):
 def window(app, connection):  # noqa: F811
     window = create_window(connection)
     window.show()
-    window.page_buttons.button(3).click()
+    window.page_buttons.button(4).click()
     yield window
     window.close()
     window.deleteLater()
@@ -366,8 +366,8 @@ def test_board_cards_and_sidebar_show_open_coaching(window, coaching, members):
     window.refresh()
     texts = [card_for(window, i).findChild(QLabel, "openWork").text() for i in (4, 6, 7)]
     assert texts == ["1 upcoming", "1 without notes", "2 to complete"]
-    assert window.page_buttons.button(3).accessibleName() == "Coaching, 2 open"
-    assert window.page_buttons.button(2).accessibleName() == "Team"
+    assert window.page_buttons.button(4).accessibleName() == "Coaching, 2 open"
+    assert window.page_buttons.button(3).accessibleName() == "Team"
 
 
 def test_sessions_and_open_actions_show_on_the_calendar_and_open(window, coaching, members):

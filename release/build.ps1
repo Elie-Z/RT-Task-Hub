@@ -10,8 +10,10 @@
   Run from anywhere:  powershell -ExecutionPolicy Bypass -File release\build.ps1
   Needs .venv with requirements-dev.txt installed, and Inno Setup 6.
   -AllowUncommitted  builds a test version from uncommitted files.
+  -IncludeLogo       adds branding\sidebar-logo.png. The files are public once released, so
+                     only use this with the company's permission.
 #>
-param([switch]$AllowUncommitted)
+param([switch]$AllowUncommitted, [switch]$IncludeLogo)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
@@ -36,7 +38,9 @@ Assert-Success "Creating the icon"
 
 $common = "--noconfirm", "--windowed", "--log-level", "WARN", "--icon", "$Root\build\icon.ico",
     "--workpath", "build", "--specpath", "build"
-& $Python -m PyInstaller @common --name TaskHub --distpath build\app --exclude-module tkinter `
+$logo = @()
+if ($IncludeLogo) { $logo = "--add-data", "$Root\branding\sidebar-logo.png;branding" }
+& $Python -m PyInstaller @common @logo --name TaskHub --distpath build\app --exclude-module tkinter `
     --add-data "$Root\taskhub\ui\assets;taskhub\ui\assets" main.py
 Assert-Success "Packaging the application"
 & $Python -m PyInstaller @common --name "RTEM Task Hub" --distpath build\launcher --onefile `

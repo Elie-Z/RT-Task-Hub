@@ -30,10 +30,11 @@ def database_path() -> Path:
     return data_directory() / DATABASE_FILENAME
 
 
-def logo_path() -> Path:
-    """Return where a company logo can be placed, to be shown in the window.
+# A company logo that comes with the application. It belongs to the company, so it is not
+# in the public repository, and only part of a build that is asked to include it.
+INCLUDED_LOGO = Path(__file__).parent.parent / "branding" / "sidebar-logo.png"
 
-    It is kept with the user's data because the logo belongs to the company: it is
-    not part of the application or its public repository.
-    """
+
+def logo_path() -> Path:
+    """Return where the user can place a logo, shown instead of the included one."""
     return data_directory() / "logo.png"

@@ -26,6 +26,7 @@ from taskhub.database.session_import import SessionImport
 from taskhub.database.task_repository import TaskRepository
 from taskhub.database.team_repository import TeamRepository
 from taskhub.ui import main_window as main_window_module
+from taskhub.ui import sidebar
 from taskhub.ui.formatting import format_date
 from taskhub.ui.main_window import MainWindow
 from taskhub.ui.task_dialog import TaskDialog
@@ -410,7 +411,8 @@ def test_sidebar_shrinks_to_icons_in_a_narrow_window(window):
 
 
 @pytest.mark.parametrize("content", [None, b"not an image"])
-def test_window_opens_without_a_usable_logo(app, db_path, content):
+def test_window_opens_without_a_usable_logo(app, db_path, content, monkeypatch):
+    monkeypatch.setattr(sidebar, "INCLUDED_LOGO", db_path.parent / "missing.png")
     if content:
         logo_path().parent.mkdir(parents=True)
         logo_path().write_bytes(content)
@@ -428,5 +430,27 @@ def test_company_logo_is_scaled_to_fit(app, db_path):
     with closing(open_database(db_path)) as connection:
         window = create_window(connection)
         size = window.findChild(QLabel, "logo").pixmap().deviceIndependentSize().toSize()
-        assert (size.width(), size.height()) == (150, 15)
+        assert (size.width(), size.height()) == (172, 17)
         window.deleteLater()
+
+
+def test_included_logo_is_shown_unless_the_user_has_one(app, db_path, tmp_path, monkeypatch):
+    def save(path, width):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = QPixmap(width, 100)
+        image.fill()
+        image.save(str(path))
+
+    def shown_width():
+        window = create_window(connection)
+        size = window.findChild(QLabel, "logo").pixmap().deviceIndependentSize()
+        window.deleteLater()
+        return round(size.width())
+
+    included = tmp_path / "included.png"
+    save(included, 200)
+    monkeypatch.setattr(sidebar, "INCLUDED_LOGO", included)
+    with closing(open_database(db_path)) as connection:
+        assert shown_width() == 68
+        save(logo_path(), 100)
+        assert shown_width() == 34

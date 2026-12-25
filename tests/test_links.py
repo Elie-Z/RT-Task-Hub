@@ -35,7 +35,7 @@ def links(connection):
 def page(app, connection):  # noqa: F811
     window = create_window(connection)
     window.show()
-    window.page_buttons.button(5).click()
+    window.page_buttons.button(6).click()
     QTest.qWait(20)
     yield window.links_page
     window.close()

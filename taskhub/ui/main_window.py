@@ -1,6 +1,6 @@
 """The application's main window."""
 
-from datetime import date
+from datetime import date, time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -41,6 +41,7 @@ from taskhub.ui.event_dialog import EventDialog
 from taskhub.ui.formatting import describe_sync, event_time_on, format_date
 from taskhub.ui.icons import icon
 from taskhub.ui.links_page import LinksPage
+from taskhub.ui.meetings_page import MeetingsPage
 from taskhub.ui.motion import change_page
 from taskhub.ui.outlook_dialog import open_outlook
 from taskhub.ui.reminders import ReminderBar
@@ -105,6 +106,12 @@ class MainWindow(QMainWindow):
         self.board = Board()
         self.board.open_requested.connect(self.edit_task)
         self.board.move_requested.connect(self.move_task)
+        self.meetings_page = MeetingsPage(calendars, tasks, self._today)
+        self.meetings_page.changed.connect(self.refresh_week)
+        self.meetings_page.add_requested.connect(self.create_event)
+        self.meetings_page.edit_requested.connect(self.open_event)
+        self.meetings_page.task_requested.connect(self.edit_task)
+        self.meetings_page.move_requested.connect(self.move_task)
         self.team_page = TeamPage(team, self._today)
         self.team_page.changed.connect(self.refresh)
         week.pto_requested.connect(self.team_page.open_pto)
@@ -120,6 +127,7 @@ class MainWindow(QMainWindow):
         for page in (
             self.dashboard,
             self.board,
+            self.meetings_page,
             self.team_page,
             self.coaching_page,
             self.escalations_page,
@@ -194,6 +202,7 @@ class MainWindow(QMainWindow):
         title, subtitle = (
             ("Dashboard", f"{APP_NAME}  ·  {today}"),
             ("Task board", "Drag a card to change its status, or click it to open it"),
+            ("Meetings", "The day's meetings, with notes and what is done"),
             ("Team", "PTO requests and time corrections"),
             ("Coaching", "Check-ins, coaching logs and action plans"),
             ("Escalations", "Client issues and their next steps"),
@@ -246,6 +255,8 @@ class MainWindow(QMainWindow):
             ),
             self.calendar_sync.is_syncing,
         )
+        self.meetings_page.refresh(self._today)
+        self.sidebar.show_open_meetings(self.meetings_page.count_open(self._today))
 
     def _remember_synced(self, calendar_id: int) -> None:
         self._synced.add(calendar_id)
@@ -327,8 +338,8 @@ class MainWindow(QMainWindow):
         self.refresh()
         dialog.deleteLater()
 
-    def create_event(self, day: date) -> None:
-        dialog = EventDialog(self, day)
+    def create_event(self, day: date, start: time = time(9)) -> None:
+        dialog = EventDialog(self, day, start=start)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._calendars.add_event(dialog.value())
             self._after_event_change()
@@ -402,7 +413,10 @@ class MainWindow(QMainWindow):
     def _start_day(self) -> None:
         week = self.dashboard.week
         was_current_week = week.first_day <= self._today <= week.last_day
+        was_current_day = self.meetings_page.day == self._today
         self._today = date.today()
+        if was_current_day:
+            self.meetings_page.day = self._today
         if was_current_week:
             week.go_to(self._today)
         self._show_page(self.pages.currentIndex())  # its heading can include the date

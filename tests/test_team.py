@@ -51,7 +51,7 @@ def members(team):
 def window(app, connection, team):  # noqa: F811
     window = create_window(connection)
     window.show()
-    window.page_buttons.button(2).click()
+    window.page_buttons.button(3).click()
     yield window
     window.close()
     window.deleteLater()

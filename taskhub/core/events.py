@@ -15,6 +15,9 @@ ALL_DAY_REMINDER_TIME = time(9)
 # Very short events can still be announced this long after they start.
 REMINDER_GRACE = timedelta(minutes=10)
 
+# How many meetings a day has room for. Further ones are shown too.
+MEETING_SLOTS = 5
+
 
 @dataclass(frozen=True)
 class CalendarEvent:
@@ -32,6 +35,7 @@ class CalendarEvent:
     uid: str | None = None  # the outside calendar's own identifier
     occurrence: str = ""  # which date of a repeating outside event it is
     task_id: int | None = None  # the task that was made from it
+    done: bool = False  # only for events created in this application
 
     @property
     def is_editable(self) -> bool:
@@ -46,6 +50,10 @@ class CalendarEvent:
 
     def occurs_on(self, day: date) -> bool:
         return self.start.date() <= day <= self.last_day
+
+    def is_meeting_on(self, day: date) -> bool:
+        """Whether it takes up one of the day's meeting slots."""
+        return not self.all_day and self.start.date() == day
 
     def reminder_time(self) -> datetime | None:
         if self.reminder_minutes is None:

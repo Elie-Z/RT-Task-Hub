@@ -35,7 +35,7 @@ To verify a download, compare the result of this PowerShell command with
 `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\RTEM-Task-Hub-Setup-1.3.0.exe -Algorithm SHA256
+Get-FileHash .\RTEM-Task-Hub-Setup-1.4.0.exe -Algorithm SHA256
 ```
 
 ## What it does
@@ -56,6 +56,9 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.3.0.exe -Algorithm SHA256
   off until you choose it under Calendars.
 - **Add to Outlook:** opens Outlook on the web with a coaching session or calendar event
   filled in, for you to save. When it comes back through the calendar link, it is shown once.
+- **Meetings:** five slots for each day, filled with the meetings in the week calendar and
+  in connected calendars, with notes and a tick when done. Further meetings are shown too.
+  Notes stay when a meeting is moved or disappears from its calendar.
 - **Board:** To Do, In Progress and Completed columns with drag and drop, search,
   and filters by category and priority. It starts with a list of typical tasks.
 - **Repeating tasks and history:** a completed task can return every day, weekday,
@@ -79,23 +82,22 @@ Get-FileHash .\RTEM-Task-Hub-Setup-1.3.0.exe -Algorithm SHA256
 |---|---|---|
 | ![Board](docs/screenshots/board.png) | ![Team page](docs/screenshots/team.png) | ![Coaching page](docs/screenshots/coaching.png) |
 
-| Escalations | Important Links |
-|---|---|
-| ![Escalations page](docs/screenshots/escalations.png) | ![Important Links page](docs/screenshots/links.png) |
+| Meetings | Escalations | Important Links |
+|---|---|---|
+| ![Meetings page](docs/screenshots/meetings.png) | ![Escalations page](docs/screenshots/escalations.png) | ![Important Links page](docs/screenshots/links.png) |
 
 The names in these pictures are invented.
 
 ## Status and roadmap
 
 Version 1.0 was the first stable release, 1.1 brought the current design, 1.2 added
-coaching, important links and a livelier interface, and 1.3 joined coaching and
-escalations with the board and with Outlook. Everything listed above is available.
+coaching, important links and a livelier interface, 1.3 joined coaching and
+escalations with the board and with Outlook, and 1.4 added meetings. Everything listed above is available.
 
 **Planned, not available yet:**
 
 - RT attendance and productivity
 - HubSpot ticket management
-- Five daily meeting slots with notes and completion tracking
 - CSV export
 
 ## Updates
@@ -216,7 +218,7 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
    the next time they open the application, so publish only what has been tested:
 
    ```powershell
-   gh release create v1.3.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.3.0" --notes "What is new"
+   gh release create v1.4.0 (Get-ChildItem dist\release).FullName --title "RTEM Task Hub 1.4.0" --notes "What is new"
    ```
 
 Keep the `--self-check` option, the file names and the ZIP layout as they are:
